@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+const wi = process.argv.indexOf('--workers');                  // (--workers N: the pool's size; the default otherwise)
+const WORKERS = wi > 1 ? +process.argv.splice(wi, 2)[1] : undefined;
 const [SITE, DROP, OUT] = process.argv.slice(2).map(p => p && path.resolve(p));
 if (!OUT) { console.error('usage: node tests/run_site.mjs SITE DROP OUT'); process.exit(2); }
 if (fs.existsSync(OUT)) { console.error(`exists ${OUT}`); process.exit(2); }
@@ -46,14 +48,16 @@ const show = (s, p) => {
     if (p && p.detail) { if (performance.now() - quiet < 60000) return; quiet = performance.now(); }
     console.log(`${at()}  ${pct(p)}${s}`);
 };
-const b = await createBuilder({ site: pathToFileURL(SITE + '/').href, log, step: show, store: null });
+const b = await createBuilder({ site: pathToFileURL(SITE + '/').href, log, step: show, store: null, workers: WORKERS });
 res.versions = b.versions;
+res.workers = b.workers;
 console.log(`${at()}  ready: ${b.versions}`);
 const r = await b.build(m.slots.filter(s => s.entry).map(s => ({ slot: s.input.name, data: s.entry.data })));
 const sec = ms => +(ms / 1000).toFixed(1);
 res.ok = r.ok;
-res.times = Object.fromEntries(Object.entries(r.times).filter(([k]) => k !== 'tools' && k !== 'calls').map(([k, v]) => [k, sec(v)]));
+res.times = Object.fromEntries(Object.entries(r.times).filter(([k]) => !['tools', 'calls', 'pools'].includes(k)).map(([k, v]) => [k, sec(v)]));
 res.calls = r.times.calls || {};
+res.pools = Object.fromEntries(Object.entries(r.times.pools || {}).map(([k, v]) => [k, { passes: v.passes, calls: v.calls, s: sec(v.ms) }]));
 res.tools = Object.fromEntries(Object.entries(r.times.tools || {}).map(([k, v]) => [k, { calls: v.n, s: sec(v.ms) }]));
 res.heap = r.heap;
 res.total_s = sec(performance.now() - t0);

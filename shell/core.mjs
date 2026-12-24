@@ -6,7 +6,7 @@
 // (wasi.mjs) on Pyodide's own file system; the project's Python build runs in Pyodide, unchanged: what it starts as
 // a process runs in the same interpreter (rdb_shim.py).
 //
-// createBuilder({ site, log, step, store, compile }) -> { build, py, recipe, versions }
+// createBuilder({ site, log, step, store, compile, workers }) -> { build, py, recipe, versions, workers }
 //   build(inputs) writes each input file (inputs: [{ slot, data }]: a recipe input's name and the file's bytes)
 //   where the recipe puts it, runs the recipe's steps in order and returns { ok, outputs: [{ name, data, sha1,
 //   expected }], times } (or { ok: false, step, code, times }); step(text, { done, total }) before each step, done and
@@ -15,6 +15,10 @@
 //   'compiler' (vasm's compile on a first visit: the compiler's MB, then its sources), 'load' (the bytes fetched from
 //   SITE, Pyodide's own fetches too, against the site's manifest.json; in a browser). Nothing here opens a connection
 //   but to SITE.
+// workers: how many workers run the pooled calls of the tools the recipe marks "pool" (pool.mjs; the default one
+//   fewer than the machine's processors, at most 8; 0: here, one after the other). A step that hands such calls to
+//   a pool runs in passes: the calls handed over run in the workers, and the step runs again with their results
+//   (rdb_shim.py); build's times.pools gives each such step's passes, calls and seconds.
 // GPL-3.0-or-later (LICENSE). After the prototype of the author's HKM project (re/release/web/core.mjs).
 
 const WORK = '/work';
@@ -38,7 +42,8 @@ const sha = async (alg, data) => hex(await crypto.subtle.digest(alg, data));
 const cat = a => a.reduce((acc, b) => { const c = new Uint8Array(acc.length + b.length); c.set(acc); c.set(b, acc.length); return c; },
                           new Uint8Array());
 
-export async function createBuilder({ site, log = () => {}, step = () => {}, store = undefined, compile = undefined }) {
+export async function createBuilder({ site, log = () => {}, step = () => {}, store = undefined, compile = undefined,
+                                     workers = undefined }) {
     const t0 = performance.now();
     const read = await reader(site);
     const recipe = JSON.parse(new TextDecoder().decode(await read('recipe.json')));
@@ -90,16 +95,18 @@ export async function createBuilder({ site, log = () => {}, step = () => {}, sto
     // files: the working folder preopened as ".", the tree and /tmp under their own names (absolute paths resolve there)
     const runs = {};
     let cur = null;                         // the step running: its tool calls so far, for its progress
-    const tool = (name, argvPy, cwd) => {
-        if (cur) {
-            cur.n += 1;
-            const now = performance.now();
-            if (cur.calls && now - cur.last > 250) {
-                cur.last = now;
-                step(`${cur.label} (${Math.min(cur.n, cur.calls)} of ${cur.calls})`,
-                     { done: cur.done + cur.weight * Math.min(cur.n / cur.calls, 1), total: cur.total, detail: true });
-            }
+    const tick = () => {
+        if (!cur) return;
+        cur.n += 1;
+        const now = performance.now();
+        if (cur.calls && now - cur.last > 250) {
+            cur.last = now;
+            step(`${cur.label} (${Math.min(cur.n, cur.calls)} of ${cur.calls})`,
+                 { done: cur.done + cur.weight * Math.min(cur.n / cur.calls, 1), total: cur.total, detail: true });
         }
+    };
+    const tool = (name, argvPy, cwd) => {
+        tick();
         const argv = argvPy.toJs();
         argvPy.destroy();
         const out = [], err = [], t = performance.now();
@@ -115,7 +122,22 @@ export async function createBuilder({ site, log = () => {}, step = () => {}, sto
         r.n += 1; r.ms += performance.now() - t;
         return { code, stdout: cat(out), stderr: cat(err) };
     };
-    py.registerJsModule('rdb_bridge', { tool, names: Object.keys(modules) });
+    // the pooled calls (pool.mjs): handed over by the shim (defer), their results kept for the next pass (memo)
+    const { makePool } = await import(new URL('pool.mjs', site).href);
+    const pooled = Object.entries(recipe.tools || {}).filter(([, t]) => t.pool).map(([n]) => n);
+    const cpus = (globalThis.navigator && navigator.hardwareConcurrency) || 2;
+    const text = async name => new TextDecoder().decode(await read(name));
+    const pool = makePool({ size: Math.max(0, Math.min(8, workers === undefined ? cpus - 1 : workers)),
+                            modules: Object.fromEntries(pooled.map(n => [n, modules[n]])), runWasi,
+                            code: pooled.length ? { pool: await text('pool.mjs'), wasi: await text('wasi.mjs') } : null });
+    const memo = new Map(), pending = new Map();
+    const defer = (key, name, args, cwd, files, paths, mkdirs) => {
+        const j = { key, name, cwd, args: args.toJs(), files: files.toJs(), argpaths: paths.toJs(), mkdirs: mkdirs.toJs(),
+                    dirs: [TREE, '/tmp'] };
+        for (const x of [args, files, paths, mkdirs]) x.destroy();
+        if (!pending.has(key)) pending.set(key, j);
+    };
+    py.registerJsModule('rdb_bridge', { tool, names: Object.keys(modules), pooled, memo: key => memo.get(key), defer });
     py.FS.mkdirTree(PYLIB);
     py.FS.writeFile(PYLIB + '/rdb_shim.py', await read('rdb_shim.py'));
     py.runPython(`import sys; sys.path.insert(0, '${PYLIB}')`);
@@ -135,7 +157,8 @@ shutil.rmtree('${TREE}', ignore_errors=True)
 zipfile.ZipFile('${WORK}/tree.zip').extractall('${TREE}')
 os.remove('${WORK}/tree.zip')
 import rdb_bridge, rdb_shim
-rdb_shim.install('${TREE}', rdb_bridge.tool, list(rdb_bridge.names))`);
+rdb_shim.install('${TREE}', rdb_bridge.tool, list(rdb_bridge.names), list(rdb_bridge.pooled), rdb_bridge.memo,
+                 rdb_bridge.defer)`);
         for (const inp of recipe.inputs || []) {
             const f = inputs.find(x => x.slot === inp.name);
             if (!f) { if (inp.optional) continue; return { ok: false, step: 'inputs', code: `no ${inp.name}`, times }; }
@@ -154,15 +177,32 @@ rdb_shim.install('${TREE}', rdb_bridge.tool, list(rdb_bridge.names))`);
         lap('unpack');
         const total = recipe.steps.reduce((n, s) => n + (s.weight || 1), 0);
         let done = 0;
-        const calls = {};
+        const calls = {}, pools = {};
+        pending.clear();
         for (const s of recipe.steps) {
             const label = `${s.group ? s.group + ': ' : ''}${s.name}`;
             step(label, { done, total });
             cur = { label, done, total, weight: s.weight || 1, calls: s.calls || 0, n: 0, last: performance.now() };
             done += s.weight || 1;
-            py.globals.set('rdb_args', py.toPy([`${TREE}/${s.argv[0]}`, ...s.argv.slice(1)]));
-            const code = py.runPython(`rdb_shim.run_script(rdb_args, cwd='${TREE}')`);
-            py.globals.delete('rdb_args');
+            let code;
+            for (let pass = 1; ; pass++) {
+                py.globals.set('rdb_args', py.toPy([`${TREE}/${s.argv[0]}`, ...s.argv.slice(1)]));
+                code = py.runPython(`rdb_shim.run_step(rdb_args, cwd='${TREE}')`);
+                py.globals.delete('rdb_args');
+                if (code !== 'defer') break;
+                const batch = [...pending.values()];
+                pending.clear();
+                if (!batch.length || pass > 8) { code = `its pooled tool calls did not settle (${pass} passes)`; break; }
+                const p = pools[s.name] || (pools[s.name] = { passes: 0, calls: 0, ms: 0 }), tp = performance.now();
+                log(`(${label}: ${batch.length} tool calls in ${pool.size || 'no'} workers, then the step again)`);
+                await pool.run(batch, r => {
+                    memo.set(r.key, r);
+                    const x = runs[r.name] || (runs[r.name] = { n: 0, ms: 0 });
+                    x.n += 1; x.ms += r.ms;
+                    tick();
+                });
+                p.passes = pass; p.calls += batch.length; p.ms += performance.now() - tp;
+            }
             calls[s.name] = cur.n;
             cur = null;
             lap(s.name);
@@ -170,6 +210,7 @@ rdb_shim.install('${TREE}', rdb_bridge.tool, list(rdb_bridge.names))`);
         }
         times.tools = runs;
         times.calls = calls;
+        times.pools = pools;
         const outputs = [];
         for (const o of recipe.outputs || []) {
             const p = `${TREE}/${o.path}`;
@@ -179,6 +220,6 @@ rdb_shim.install('${TREE}', rdb_bridge.tool, list(rdb_bridge.names))`);
         }
         return { ok: true, outputs, times, heap: py._module.HEAPU8.length };
     }
-    return { build, py, recipe, versions: py.runPython('import sys; sys.version.split()[0]') +
+    return { build, py, recipe, workers: pool.size, versions: py.runPython('import sys; sys.version.split()[0]') +
              ` (Pyodide), vasm ${vasmc.version || ''} (${vasmc.cached ? 'from this browser\'s storage' : 'compiled here'})` };
 }

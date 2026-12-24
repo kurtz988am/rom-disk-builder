@@ -12,8 +12,9 @@ archive, so no vasm binary is distributed.
 
 Built, and tested in Node and in headless Chrome and Firefox. Mug Smashers AGA's recipe (written by that project's
 `tools/web/site.py`) builds its three game disks, its install floppy and the install's LhA archive in the browser,
-every one identical to the native build's: in Node in 28 min and in headless Chrome in 24 min (Shrinkler's 100
-calls one after the other take most of it), after a first visit's 22.8 s to Ready.
+every one identical to the native build's, after a first visit's 22.8 s to Ready. Shrinkler's calls, which took
+most of the build one after the other (headless Chrome 24 min), now run in parallel workers: with 5 workers headless
+Chrome built it in 705 s and Node in 1,078 s, on a machine loaded by other work (EST. 8-10 min unloaded).
 
 - The page: `shell/index.html`, `app.js`, `style.css`, `icon.svg`. It shows the recipe's inputs, takes the visitor's
   files by drag and drop or a file picker and checks them at once (`shell/inputs.mjs`: each file, and each member
@@ -27,7 +28,13 @@ calls one after the other take most of it), after a first visit's 22.8 s to Read
   browser's storage), loads Pyodide and the recipe's packages and WebAssembly tools, unpacks the project's files,
   places the visitor's inputs, runs the steps and returns the outputs with their SHA-1s.
 - `shell/rdb_shim.py`: `subprocess.run` for the build's processes: Python scripts in the same interpreter, the
-  recipe's tools through WASI; the thread and process pools run their jobs one after the other.
+  recipe's tools through WASI; the thread and process pools run their jobs one after the other, except a job's
+  calls to a tool the recipe marks `pool`: those are handed to the engine, which runs them in parallel workers and
+  runs the step again with their results.
+- `shell/pool.mjs`: those workers (Web Workers in the page, worker threads in Node; one fewer than the machine's
+  processors, at most 8; the page's `?workers=N` for tests). Each call runs in a fresh instance of the tool on a
+  file system of its own in memory; the workers fetch nothing (their script carries pool.mjs and wasi.mjs). No
+  SharedArrayBuffer, so the site needs no cross-origin isolation headers.
 - `shell/wasi.mjs`, `shell/vasmc.mjs`: WASI preview 1 over Pyodide's file system, and vasm compiled in the browser.
 - `site/make_site.py`: a project's site from its recipe: the page, the engine, Pyodide, vasm's archive and its
   compile recipe, the compiler (YoWASP's clang), the recipe, the project's files, its tools, the licences
@@ -44,14 +51,13 @@ calls one after the other take most of it), after a first visit's 22.8 s to Read
 - `tests/run_site.mjs SITE DROP OUT`: any site's build in Node, with a folder of the visitor's files, as the page
   runs it; result.json gives each output's SHA-1 and each step's seconds and tool calls.
 
-Not yet: a worker pool for the tools' calls (Mug Smashers' packing: EST. 4-6x faster), the build's own caches
-kept between visits (EST. a second build in 1-2 min), recipe options (choices that change the outputs), and a
+Not yet: the build's own caches kept between visits (EST. a second build in 1-2 min), recipe options (choices that change the outputs), and a
 decode before the check (a disk image's tracks).
 
 ## Layout
 
-    shell/      the page and its engine (index.html, app.js, worker.js, inputs.mjs, core.mjs, rdb_shim.py,
-                wasi.mjs, vasmc.mjs, style.css, icon.svg, THIRD_PARTY.txt: the licence list's first part)
+    shell/      the page and its engine (index.html, app.js, worker.js, inputs.mjs, core.mjs, pool.mjs,
+                rdb_shim.py, wasi.mjs, vasmc.mjs, style.css, icon.svg, THIRD_PARTY.txt: the licence list's first part)
     site/       make_site.py: PROJECT + recipe -> a site folder (static files)
     licenses/   the licence texts every site carries (SOURCES.txt says where each comes from)
     docs/       recipe.md
@@ -63,7 +69,7 @@ decode before the check (a disk image's tracks).
     node tests/test_node.mjs          # makes build/test/site and build/test/drop
     node tests/test_browser.mjs --visits 2
     node tests/test_browser.mjs SITE DROP --watch 10     # a project's site; the status line every 10 s
-    node tests/run_site.mjs SITE DROP OUT                # a project's site built in Node
+    node tests/run_site.mjs SITE DROP OUT [--workers N]  # a project's site built in Node (test_browser: --workers N)
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw npx playwright-core install firefox
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw node tests/test_browser.mjs --browser firefox --offline
 

@@ -106,7 +106,8 @@ function startWorker() {
         worker = new Worker(url, { type: 'module' });
         worker.onmessage = onMessage;
         worker.onerror = e => { status(`The builder stopped: ${e.message}`, 'bad'); };
-        worker.postMessage({ type: 'init', site });
+        const n = new URLSearchParams(location.search).get('workers');      // (tests: ?workers=N)
+        worker.postMessage({ type: 'init', site, workers: n === null || n === '' || isNaN(+n) ? undefined : +n });
     }).catch(e => status(`The builder could not load: ${e}`, 'bad'));
 }
 

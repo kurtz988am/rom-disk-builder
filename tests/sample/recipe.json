@@ -5,10 +5,12 @@
  "packages": [],
  "vasm_name": "vasmm68k_mot",
  "tools": {"zx0": {"sha256": "92cec05134da785ed35b6d9bd7a6f7cfb97bf3fa8823dde8ca55ff57cd73254d", "what": "ZX0, Einar Saukas's compressor, as WebAssembly (mugsmash-ami's tools/setup.sh wasm)",
-                   "licence": "BSD 3-Clause", "source": "https://github.com/einar-saukas/ZX0"}},
+                   "licence": "BSD 3-Clause", "source": "https://github.com/einar-saukas/ZX0", "pool": true}},
  "steps": [{"name": "gen", "group": "the data", "argv": ["gen.py", "inputs/original.dat", "build/data.s"], "weight": 1},
-           {"name": "asm", "group": "the program", "argv": ["asm.py"], "weight": 2}],
+           {"name": "asm", "group": "the program", "argv": ["asm.py"], "weight": 2},
+           {"name": "pack", "group": "the program", "argv": ["pack.py"], "weight": 1, "calls": 4}],
  "outputs": [{"path": "build/out.zx0", "name": "sample.zx0", "sha1": "825d770edf6a3f92bbe948b82744ce762b7e403b"},
-             {"path": "build/out.sha1", "name": "sample.sha1", "sha1": "3767c5b46b79919fe92e586be498351b00445daa"}],
+             {"path": "build/out.sha1", "name": "sample.sha1", "sha1": "3767c5b46b79919fe92e586be498351b00445daa"},
+             {"path": "build/parts.bin", "name": "sample.parts", "sha1": "5afa09bc62a9d3238ec1398f72963d1d0eb201a2"}],
  "tree": {"root": "tree", "include": ["*.py", "src/*.s"]}
 }

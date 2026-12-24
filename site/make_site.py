@@ -6,7 +6,7 @@
                     [--wheels DIR]
 
 The site, every file of it static: the page and its engine (shell/: index.html, app.js, worker.js, style.css,
-icon.svg, core.mjs, inputs.mjs, vasmc.mjs, wasi.mjs, rdb_shim.py);
+icon.svg, core.mjs, inputs.mjs, pool.mjs, vasmc.mjs, wasi.mjs, rdb_shim.py);
 Pyodide's core and the packages the recipe names (--pyodide: the pyodide npm package's folder; those packages'
 wheels beside it or in --wheels DIR, as Pyodide's CDN serves them, each checked against Pyodide's lock file); vasm's source archive as it is (vasm/, its SHA-256
 checked) and vasm.json (the compile recipe read from the archive's own Makefile); the C compiler the page builds vasm
@@ -36,7 +36,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHELL = os.path.join(os.path.dirname(HERE), 'shell')
 ROOT = os.path.dirname(HERE)
-PAGE = ['index.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'core.mjs', 'inputs.mjs', 'vasmc.mjs',
+PAGE = ['index.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'core.mjs', 'inputs.mjs', 'pool.mjs', 'vasmc.mjs',
         'wasi.mjs', 'rdb_shim.py']
 PYODIDE = ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']
 

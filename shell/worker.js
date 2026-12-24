@@ -70,6 +70,7 @@ self.onmessage = async ({ data }) => {
                 log: line => postMessage({ type: 'log', line: String(line) }),
                 step: (text, progress) => postMessage({ type: 'step', text, progress: progress || null }),
                 compile: compileInWorker(data.site),
+                workers: data.workers,
             });
             postMessage({ type: 'ready', versions: builder.versions });
         } else if (data.type === 'build') {

@@ -5,7 +5,7 @@
 // anywhere but the local server, or is not a GET, or comes after the page said Ready.
 //
 // usage: node tests/test_browser.mjs [SITE] [DROP] [--browser chrome|firefox] [--chrome PATH] [--visits N]
-//                                    [--firefox PATH] [--offline] [--out DIR] [--watch S]
+//                                    [--firefox PATH] [--offline] [--out DIR] [--watch S] [--workers N]
 //   SITE, DROP: build/test/site and build/test/drop by default (tests/test_node.mjs makes both).
 //   --visits N: N visits in the same browser profile, each a page load and a build: the first compiles vasm (a
 //               fresh profile), the later ones must take it from the browser's storage (the Cache API) and fetch
@@ -34,6 +34,7 @@ const visits = Number(opt('--visits', '1'));
 const outDir = opt('--out');
 const offline = flag('--offline');
 const watch = Number(opt('--watch', '0'));
+const workers = opt('--workers', '');                  // (the page's ?workers=N: the pool's size)
 const siteDir = path.resolve(args[0] || path.join(R, 'build/test/site'));
 const dropDir = path.resolve(args[1] || path.join(R, 'build/test/drop'));
 const pw = createRequire(import.meta.url)('playwright-core');
@@ -94,7 +95,7 @@ const startWatch = () => {
 for (let visit = 1; visit <= visits; visit++) {
     const v0 = Date.now(), served0 = served.length, bytes0 = servedBytes;
     if (offline && visit > 1) await context.setOffline(false);
-    await page.goto(origin + '/index.html');
+    await page.goto(origin + '/index.html' + (workers ? `?workers=${workers}` : ''));
     startWatch();
     try {
         await page.waitForFunction(() => /^Ready|failed|could not|stopped/.test(document.getElementById('status').textContent),
