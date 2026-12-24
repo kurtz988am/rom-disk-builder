@@ -1,0 +1,13 @@
+{
+ "about": {"name": "rom-disk-builder's sample", "version": "1", "licence": "GPL-3.0-or-later",
+           "text": "A sample project for the shell's tests: no game data. Its one input is a made-up file (tests/test_node.mjs makes it)."},
+ "inputs": [{"name": "original", "path": "inputs/original.dat", "sha1": "73a61451a490cb7fa01efa368dac38fe3c26de11", "what": "3,000 made-up bytes"}],
+ "packages": [],
+ "vasm_name": "vasmm68k_mot",
+ "tools": {"zx0": {"sha256": "92cec05134da785ed35b6d9bd7a6f7cfb97bf3fa8823dde8ca55ff57cd73254d", "what": "ZX0 (Einar Saukas, BSD 3-Clause) as WebAssembly, from mugsmash-ami's tools/setup.sh wasm"}},
+ "steps": [{"name": "gen", "group": "the data", "argv": ["gen.py", "inputs/original.dat", "build/data.s"], "weight": 1},
+           {"name": "asm", "group": "the program", "argv": ["asm.py"], "weight": 2}],
+ "outputs": [{"path": "build/out.zx0", "name": "sample.zx0", "sha1": "825d770edf6a3f92bbe948b82744ce762b7e403b"},
+             {"path": "build/out.sha1", "name": "sample.sha1", "sha1": "3767c5b46b79919fe92e586be498351b00445daa"}],
+ "tree": {"root": "tree", "include": ["*.py", "src/*.s"]}
+}
