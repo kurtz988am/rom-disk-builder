@@ -9,7 +9,8 @@
 //   SITE, DROP: build/test/site and build/test/drop by default (tests/test_node.mjs makes both).
 //   --visits N: N visits in the same browser profile, each a page load and a build: the first compiles vasm (a
 //               fresh profile), the later ones must take it from the browser's storage (the Cache API) and fetch
-//               no compiler and no vasm source.
+//               no compiler and no vasm source; with a recipe's persist, they must also take the kept work back
+//               from the browser's storage (the first visit keeps it).
 //   --offline:  the browser is taken offline once the page says Ready (as the page tells visitors to check it).
 //   --watch S:  every S seconds from the page load to the build's end, the status line and the progress bar,
 //               printed when they change (what a visitor sees while the page loads and builds).
@@ -143,6 +144,13 @@ for (let visit = 1; visit <= visits; visit++) {
                                null, { timeout: 3600000, polling: 1000 });
     if (watching) { clearInterval(watching); watching = null; }
     console.log(`[${s()}] ${await page.textContent('#status')} (${((Date.now() - b0) / 1000).toFixed(1)} s from the click)`);
+    const blog = (await page.textContent('#log')).split('\n');
+    for (const l of blog.filter(x => /^\(the kept work|tool calls in /.test(x))) console.log(`  log: ${l}`);
+    if ((recipe.persist || []).length) {
+        const back = blog.some(l => /^\(the kept work: .*from this browser's storage\)$/.test(l));
+        if (visit > 1 && !back) fail('a later visit: the kept work not taken back from the browser\'s storage');
+        if (visit === 1 && back) console.log('  (the kept work came from the browser\'s storage on a first visit: not a fresh profile)');
+    }
     const got = await page.$$eval('#outputs li', lis => lis.map(li => [li.querySelector('a').textContent, li.dataset.sha1, li.dataset.expected]));
     if (got.length !== recipe.outputs.length) fail(`${got.length} outputs listed, the recipe has ${recipe.outputs.length}`);
     for (let i = 0; i < got.length; i++) {

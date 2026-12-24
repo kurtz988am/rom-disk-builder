@@ -7,6 +7,10 @@
 //   RDB_ZX0_WASM      zx0.wasm                            (../mugsmash-ami/tools/bin/wasm/zx0.wasm)
 //   RDB_VASM_ARCHIVE  vasm 2.0g's source archive          (../mugsmash-ami/tools/src-ext/dl/vasm.tar.gz)
 //   RDB_ZX0_LICENSE   ZX0's licence text                  (../mugsmash-ami/tools/src-ext/zx0/LICENSE)
+// The web build runs three times with a kept-work store in memory (the recipe's persist, as a browser keeps it between
+// visits): the first keeps build/zcache, the second must take it back and not call zx0 for the pack step's 4 parts,
+// with the same outputs, the
+// third ({ keep: false }) must neither take nor keep it and leave the store empty.
 // It also checks the page's matching of the visitor's files (inputs.mjs) on build/test/drop/, which it makes: the
 // input inside a zip archive, a file of the input's name but other bytes, a file the build does not take (the
 // browser test, tests/test_browser.mjs, gives the page the same folder).
@@ -57,8 +61,10 @@ res.times.site = t() - t0;
 t0 = t();
 const logs = [];
 const { createBuilder } = await import(pathToFileURL(path.join(SITE, 'core.mjs')).href);
+const kept = new Map();
+const keep = { get: async k => kept.get(k) || null, put: async (k, d) => { kept.clear(); kept.set(k, d); }, clear: async () => kept.clear() };
 const b = await createBuilder({ site: pathToFileURL(SITE + '/').href, log: s => logs.push(String(s)),
-                                step: s => console.log('  ' + s), store: null });
+                                step: s => console.log('  ' + s), store: null, keep });
 res.versions = b.versions;
 res.times.ready = t() - t0;
 const r = await b.build([{ slot: 'original', data: original }]);
@@ -72,6 +78,15 @@ res.outputs = (r.outputs || []).map(o => {
     return { name: o.name, bytes: o.data.length, web: o.sha1, native: native[o.name], recipe: o.expected, equal: ok };
 });
 if (r.ok && res.outputs.length !== recipe.outputs.length) bad += 1;
+// the kept work: a second build takes it back, a third without it
+const zx0 = x => ((x.times.tools || {}).zx0 || { n: 0 }).n;
+const same = x => x.ok && x.outputs.length === recipe.outputs.length && x.outputs.every((o, i) => o.sha1 === r.outputs[i].sha1);
+const r2 = await b.build([{ slot: 'original', data: original }]);
+const r3 = r2.ok ? await b.build([{ slot: 'original', data: original }], { keep: false }) : { ok: false, times: {} };
+res.kept = { first: r.kept, second: r2.kept, third: r3.kept, zx0_calls: [r, r2, r3].map(zx0), left: kept.size };
+if (!r.kept || r.kept.stored !== true || !same(r2) || r2.kept.from !== 'storage' || zx0(r2) !== zx0(r) - 4 || !same(r3) ||
+    r3.kept.from || zx0(r3) !== zx0(r) || kept.size) { bad += 1; res.kept.failed = true; }
+fs.writeFileSync(path.join(B, 'log.txt'), logs.join('\n') + '\n');
 // 4. the page's matching of the visitor's files (inputs.mjs, as app.js runs it)
 const D = path.join(B, 'drop');
 fs.mkdirSync(D);
@@ -89,6 +104,6 @@ res.match = { complete: m.complete, slot: e && `${e.member} in ${e.name}, by ${e
 if (!m.complete || !e || e.member !== 'set/original.dat' || sha1(e.data) !== res.input_sha1 || res.match.others.length !== 3) bad += 1;
 res.ok = bad === 0;
 fs.writeFileSync(path.join(B, 'result.json'), JSON.stringify(res, null, 1));
-console.log(JSON.stringify({ ok: res.ok, outputs: res.outputs, failed: res.failed, versions: res.versions, match: res.match,
+console.log(JSON.stringify({ ok: res.ok, outputs: res.outputs, failed: res.failed, versions: res.versions, match: res.match, kept: res.kept,
                              s: Object.fromEntries(Object.entries(res.times).map(([k, v]) => [k, typeof v === 'number' ? +(v / 1000).toFixed(1) : v])) }));
 process.exit(res.ok ? 0 : 1);

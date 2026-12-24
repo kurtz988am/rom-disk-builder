@@ -14,7 +14,9 @@ Built, and tested in Node and in headless Chrome and Firefox. Mug Smashers AGA's
 `tools/web/site.py`) builds its three game disks, its install floppy and the install's LhA archive in the browser,
 every one identical to the native build's, after a first visit's 22.8 s to Ready. Shrinkler's calls, which took
 most of the build one after the other (headless Chrome 24 min), now run in parallel workers: with 5 workers headless
-Chrome built it in 705 s and Node in 1,078 s, on a machine loaded by other work (EST. 8-10 min unloaded).
+Chrome built it in 705 s and Node in 1,078 s, on a machine loaded by other work (EST. 8-10 min unloaded). The
+build's own caches (a recipe's `persist`) are kept in the browser between visits: Mug Smashers' second visit took
+368 s in Chrome (908 s the first, on a busier machine) and 478 s in Firefox 162 (896 s), every output identical.
 
 - The page: `shell/index.html`, `app.js`, `style.css`, `icon.svg`. It shows the recipe's inputs, takes the visitor's
   files by drag and drop or a file picker and checks them at once (`shell/inputs.mjs`: each file, and each member
@@ -26,7 +28,9 @@ Chrome built it in 705 s and Node in 1,078 s, on a machine loaded by other work 
   Cache API, so a later visit skips the compile.
 - `shell/core.mjs`: the engine. It reads the site's recipe, gets vasm (compiled from its archive, or from the
   browser's storage), loads Pyodide and the recipe's packages and WebAssembly tools, unpacks the project's files,
-  places the visitor's inputs, runs the steps and returns the outputs with their SHA-1s.
+  places the visitor's inputs, runs the steps and returns the outputs with their SHA-1s. It keeps the files of the
+  recipe's `persist` folders in the browser's Cache API between builds (one zip for the site, keyed by its
+  manifest and the inputs' SHA-1s) and puts them back before the next; the page's box turns that off.
 - `shell/rdb_shim.py`: `subprocess.run` for the build's processes: Python scripts in the same interpreter, the
   recipe's tools through WASI; the thread and process pools run their jobs one after the other, except a job's
   calls to a tool the recipe marks `pool`: those are handed to the engine, which runs them in parallel workers and
@@ -42,17 +46,20 @@ Chrome built it in 705 s and Node in 1,078 s, on a machine loaded by other work 
 - `docs/recipe.md`: the recipe's format.
 - `tests/test_node.mjs`: a sample project (`tests/sample`: Python, vasm, ZX0, no game data) built natively and
   through its site in Node. Every output is byte-equal (vasm 2.0g compiled in 23 s, the build in about 0.1 s),
-  and the input matching is checked on a folder of files (the input inside a zip, a wrong file, a stray one).
+  and the input matching is checked on a folder of files (the input inside a zip, a wrong file, a stray one). The
+  web build runs three times with a kept-work store: the second takes the pack step's work back and calls ZX0
+  for none of its 4 parts, the third, without it, empties the store.
 - `tests/test_browser.mjs`: the sample's site in a headless browser, used as a visitor would use it. Chrome 159
   ran two visits: the first compiled vasm (19.6 s, the same bytes as Node's), the second took it from the
   browser's storage and fetched no compiler. Firefox 162 ran offline after Ready. Both refused the lock's probe,
   sent no request anywhere but the site and none after Ready, and downloaded every output with the recipe's SHA-1.
+  With a recipe's `persist`, a later visit must also take the kept work back (the sample in Chrome: it did).
 
 - `tests/run_site.mjs SITE DROP OUT`: any site's build in Node, with a folder of the visitor's files, as the page
-  runs it; result.json gives each output's SHA-1 and each step's seconds and tool calls.
+  runs it; result.json gives each output's SHA-1 and each step's seconds and tool calls. `--keep DIR` keeps the
+  work between runs as a browser keeps it between visits.
 
-Not yet: the build's own caches kept between visits (EST. a second build in 1-2 min), recipe options (choices that change the outputs), and a
-decode before the check (a disk image's tracks).
+Not yet: recipe options (choices that change the outputs), and a decode before the check (a disk image's tracks).
 
 ## Layout
 
@@ -69,7 +76,7 @@ decode before the check (a disk image's tracks).
     node tests/test_node.mjs          # makes build/test/site and build/test/drop
     node tests/test_browser.mjs --visits 2
     node tests/test_browser.mjs SITE DROP --watch 10     # a project's site; the status line every 10 s
-    node tests/run_site.mjs SITE DROP OUT [--workers N]  # a project's site built in Node (test_browser: --workers N)
+    node tests/run_site.mjs SITE DROP OUT [--workers N] [--keep DIR]  # a project's site built in Node
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw npx playwright-core install firefox
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw node tests/test_browser.mjs --browser firefox --offline
 

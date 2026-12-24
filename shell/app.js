@@ -154,7 +154,8 @@ function showResult(r) {
         $('log').parentElement.open = true;
         return;
     }
-    status(`Done in ${seconds(r.total)}.`, 'good');
+    const k = r.kept || {};
+    status(`Done in ${seconds(r.total)}${k.from ? ', with the work kept from an earlier build' : ''}.`, 'good');
     for (const u of urls.splice(0)) URL.revokeObjectURL(u);
     const ul = $('outputs');
     ul.textContent = '';
@@ -199,7 +200,7 @@ function build() {
     status('Building ...');
     // (copies: the worker takes its buffers, the page keeps the matched files for another build)
     const inputs = matched.slots.filter(s => s.entry).map(s => ({ slot: s.input.name, data: s.entry.data.slice() }));
-    worker.postMessage({ type: 'build', inputs }, inputs.map(i => i.data.buffer));
+    worker.postMessage({ type: 'build', inputs, keep: $('keep').checked }, inputs.map(i => i.data.buffer));
 }
 
 async function start() {
@@ -216,6 +217,7 @@ async function start() {
     $('about').textContent = a.text || '';
     $('project-licence').textContent = a.licence ? `The project's own files: ${a.licence}.` : '';
     showInputs();
+    $('keep-row').hidden = !(recipe.persist || []).length;
     fetch('vasm.json').then(r => r.json()).then(v => {
         $('vasm-source').href = v.archive;
         if (v.compiler_bytes) $('clang-size').textContent = `, about ${Math.round(v.compiler_bytes / 1048576)} MB`;

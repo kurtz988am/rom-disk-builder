@@ -12,5 +12,6 @@
  "outputs": [{"path": "build/out.zx0", "name": "sample.zx0", "sha1": "825d770edf6a3f92bbe948b82744ce762b7e403b"},
              {"path": "build/out.sha1", "name": "sample.sha1", "sha1": "3767c5b46b79919fe92e586be498351b00445daa"},
              {"path": "build/parts.bin", "name": "sample.parts", "sha1": "5afa09bc62a9d3238ec1398f72963d1d0eb201a2"}],
+ "persist": ["build/zcache"],
  "tree": {"root": "tree", "include": ["*.py", "src/*.s"]}
 }

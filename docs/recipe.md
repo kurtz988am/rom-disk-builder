@@ -16,6 +16,7 @@ as built (2026-12-24; Mug Smashers AGA's, written by that project's `tools/web/s
 | `outputs` | `[{ path, name, sha1, what }]`: the files offered for download (`name`), checked against `sha1` when given |
 | `tree` | the project's files the site ships: `{ root, include: [GLOB...], exclude: [GLOB...] }`, globs on paths relative to `root`, or `{ root, files: [PATH...] }`, the paths listed (a project's `git ls-files`, say), with no walk through its folders (made into `tree.zip`, the same bytes on every run) |
 | `licence_files` | the project's own licence texts and those of the third-party code in its tree (paths relative to the project), copied into the site's `licenses/project/` under the same paths |
+| `persist` | folders of the tree (relative to its root) that hold the build's own caches, such as a packer's results stored by their data's SHA-1. After a build whose every output has the recipe's SHA-1 (where it gives one), the page keeps their files in the visitor's browser (the Cache API under the site's origin: one zip for the site, written and read in the browser) and puts them back into the tree before the next build, whose steps then find that work done. The zip's key is the site's `manifest.json` and the inputs' SHA-1s, so a new site, or other files, start afresh. A cache kept so must be keyed by its contents: a step must give the same outputs with it as without it. The page's box "Keep the build's own work in this browser", unticked, uses none, keeps none and drops what was kept |
 
 How the page matches the visitor's files (`shell/inputs.mjs`): each file is checked by its SHA-1 against the
 inputs' `sha1`. A zip archive that is not itself an input is opened, and each of its members (stored or deflated)
@@ -37,8 +38,7 @@ and its input files' SHA-1s. So such a step must be safe to run twice, and its p
 temporary names (their contents are what counts). A step's `calls` then counts the pooled calls once.
 
 Planned (not built yet): `options` (optional inputs or choices that change the outputs, and the SHA-1s for each),
-a decode before the check (an input given in another form, such as a disk image's tracks), `persist` (cache folders
-kept in the browser between builds).
+and a decode before the check (an input given in another form, such as a disk image's tracks).
 
 The sample (`tests/sample/recipe.json`) shows every built field but `packages`, `stubs`, `names`, `tree.files` and
 `licence_files`.

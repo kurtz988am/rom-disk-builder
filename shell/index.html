@@ -40,6 +40,11 @@ name does not matter; a zip archive is opened and its files are checked one by o
 C compiler (clang<span id="clang-size"></span>) and compiles vasm in this browser, which takes about half a minute
 and some 550 MB of memory. The compiled vasm is kept in this browser's own storage for this site, so later
 visits skip that step; clearing the site's data in your browser removes it.</p>
+<p id="keep-row" class="note" hidden><label><input id="keep" type="checkbox" checked> Keep the build's own
+work in this browser</label> (such as its packer's results, which are made from your files): a next build with
+the same files takes it from there and is much faster. It is kept in this browser's storage for this site and
+nowhere else. Unticked, the build neither uses it nor keeps it, and what was kept goes; clearing the site's data
+in your browser removes it too.</p>
 <section id="results" hidden>
   <h2>3. Your images</h2>
   <p>Click to save each one. They were made in this browser and are kept nowhere else.</p>

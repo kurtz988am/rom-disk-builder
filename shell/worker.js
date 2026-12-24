@@ -75,7 +75,7 @@ self.onmessage = async ({ data }) => {
             postMessage({ type: 'ready', versions: builder.versions });
         } else if (data.type === 'build') {
             const t0 = performance.now();
-            const r = await builder.build(data.inputs);
+            const r = await builder.build(data.inputs, { keep: data.keep !== false });
             r.total = performance.now() - t0;
             postMessage({ type: 'done', result: r }, (r.outputs || []).map(o => o.data.buffer));
         } else if (data.type === 'probe') {

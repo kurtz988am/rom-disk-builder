@@ -17,6 +17,8 @@ the engine runs the calls handed over in parallel workers (pool.mjs) and runs th
 their results from the engine (memo(key): the exit code, stdout, stderr and the files written), keyed by the tool,
 its arguments and its input files' SHA-1s. Such a tool must read only files its command line names and write only
 files its command line names; its output files' names may differ between the passes (temporary names).
+keep_pack(zp, tree, folders) and keep_unpack(zp, tree, folders): the recipe's persist folders of the tree into a
+zip and back (the work a build keeps in the browser between visits: core.mjs).
 run_script(argv, cwd) is the same as a step of the recipe runs it. GPL-3.0-or-later (LICENSE). After the prototype
 of the author's HKM project (re/release/web/hkmweb.py).
 """
@@ -332,3 +334,36 @@ def run(args, *, stdin=None, input=None, stdout=None, stderr=None, capture_outpu
     if check and code:
         raise subprocess.CalledProcessError(code, args, cp.stdout, cp.stderr)
     return cp
+
+
+def keep_pack(zp, tree, folders):
+    """The files under the tree's folders (the recipe's persist) into the zip zp, in their order and with one date, so
+    that the same files give the same zip. Returns the number of files."""
+    import zipfile
+    n = 0
+    with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        for f in folders:
+            for d, dirs, files in os.walk(os.path.join(tree, f)):
+                dirs.sort()
+                for name in sorted(files):
+                    p = os.path.join(d, name)
+                    with open(p, 'rb') as fh:
+                        z.writestr(zipfile.ZipInfo(os.path.relpath(p, tree), (1980, 1, 1, 0, 0, 0)), fh.read())
+                    n += 1
+    return n
+
+
+def keep_unpack(zp, tree, folders):
+    """The zip zp's files back into the tree: only those under its folders (the recipe's persist), none outside them.
+    Returns the number of files."""
+    import zipfile
+    tops = tuple(f.strip('/') + '/' for f in folders)
+    n = 0
+    with zipfile.ZipFile(zp) as z:
+        for i in z.infolist():
+            parts = i.filename.split('/')
+            if i.is_dir() or i.filename.startswith('/') or '..' in parts or not i.filename.startswith(tops):
+                continue
+            z.extract(i, tree)
+            n += 1
+    return n
