@@ -6,6 +6,10 @@
 //   RDB_NATIVE_BIN    the native vasmm68k_mot and zx0      (../mugsmash-ami/tools/bin)
 //   RDB_ZX0_WASM      zx0.wasm                            (../mugsmash-ami/tools/bin/wasm/zx0.wasm)
 //   RDB_VASM_ARCHIVE  vasm 2.0g's source archive          (../mugsmash-ami/tools/src-ext/dl/vasm.tar.gz)
+//   RDB_ZX0_LICENSE   ZX0's licence text                  (../mugsmash-ami/tools/src-ext/zx0/LICENSE)
+// It also checks the page's matching of the visitor's files (inputs.mjs) on build/test/drop/, which it makes: the
+// input inside a zip archive, a file of the input's name but other bytes, a file the build does not take (the
+// browser test, tests/test_browser.mjs, gives the page the same folder).
 // GPL-3.0-or-later (LICENSE).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +22,7 @@ const M = path.resolve(R, '../mugsmash-ami');
 const NATIVE = process.env.RDB_NATIVE_BIN || path.join(M, 'tools/bin');
 const ZX0W = process.env.RDB_ZX0_WASM || path.join(M, 'tools/bin/wasm/zx0.wasm');
 const VA = process.env.RDB_VASM_ARCHIVE || path.join(M, 'tools/src-ext/dl/vasm.tar.gz');
+const ZX0L = process.env.RDB_ZX0_LICENSE || path.join(M, 'tools/src-ext/zx0/LICENSE');
 const B = path.join(R, 'build/test');
 const S = path.join(R, 'tests/sample');
 const recipe = JSON.parse(fs.readFileSync(path.join(S, 'recipe.json'), 'utf8'));
@@ -44,7 +49,7 @@ t0 = t();
 const SITE = path.join(B, 'site');
 const made = execFileSync('python3', [path.join(R, 'site/make_site.py'), '--project', S, '--recipe', path.join(S, 'recipe.json'),
     '--pyodide', path.join(R, 'node_modules/pyodide'), '--clang', path.join(R, 'node_modules/@yowasp/clang'),
-    '--vasm-archive', VA, '--tool', `zx0=${ZX0W}`, '--out', SITE], { encoding: 'utf8' });
+    '--vasm-archive', VA, '--tool', `zx0=${ZX0W}`, '--tool-license', `zx0=${ZX0L}`, '--out', SITE], { encoding: 'utf8' });
 res.site = made.trim().split('\n').pop();
 res.times.site = t() - t0;
 
@@ -67,8 +72,23 @@ res.outputs = (r.outputs || []).map(o => {
     return { name: o.name, bytes: o.data.length, web: o.sha1, native: native[o.name], recipe: o.expected, equal: ok };
 });
 if (r.ok && res.outputs.length !== recipe.outputs.length) bad += 1;
+// 4. the page's matching of the visitor's files (inputs.mjs, as app.js runs it)
+const D = path.join(B, 'drop');
+fs.mkdirSync(D);
+fs.writeFileSync(path.join(B, 'original.dat'), original);
+execFileSync('python3', ['-c', 'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:\n' +
+    ' z.write(sys.argv[2], "set/original.dat"); z.writestr("readme.txt", "not an input\\n")',
+    path.join(D, 'sample.zip'), path.join(B, 'original.dat')]);
+fs.writeFileSync(path.join(D, 'original.dat'), original.slice(0, 2999));
+fs.writeFileSync(path.join(D, 'notes.txt'), 'not an input either\n');
+const { match } = await import(pathToFileURL(path.join(SITE, 'inputs.mjs')).href);
+const m = await match(recipe, fs.readdirSync(D).sort().map(n => ({ name: n, data: new Uint8Array(fs.readFileSync(path.join(D, n))) })));
+const e = m.slots[0].entry;
+res.match = { complete: m.complete, slot: e && `${e.member} in ${e.name}, by ${e.why}`,
+              others: m.seen.filter(x => !x.slot).map(x => `${x.member ? x.member + ' in ' : ''}${x.name}: ${x.why}`) };
+if (!m.complete || !e || e.member !== 'set/original.dat' || sha1(e.data) !== res.input_sha1 || res.match.others.length !== 3) bad += 1;
 res.ok = bad === 0;
 fs.writeFileSync(path.join(B, 'result.json'), JSON.stringify(res, null, 1));
-console.log(JSON.stringify({ ok: res.ok, outputs: res.outputs, failed: res.failed, versions: res.versions,
+console.log(JSON.stringify({ ok: res.ok, outputs: res.outputs, failed: res.failed, versions: res.versions, match: res.match,
                              s: Object.fromEntries(Object.entries(res.times).map(([k, v]) => [k, typeof v === 'number' ? +(v / 1000).toFixed(1) : v])) }));
 process.exit(res.ok ? 0 : 1);

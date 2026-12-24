@@ -2,16 +2,20 @@
 """site/make_site.py: a project's builder site from its recipe (rom-disk-builder; docs/recipe.md).
 
   site/make_site.py --project DIR --recipe FILE --pyodide DIR --clang DIR --vasm-archive FILE --out DIR
-                    [--tool NAME=FILE.wasm]... [--vasm-archive-sha256 HASH]
+                    [--tool NAME=FILE.wasm]... [--tool-license NAME=FILE]... [--vasm-archive-sha256 HASH]
 
-The site, every file of it static: the page's engine (shell/: core.mjs, vasmc.mjs, wasi.mjs, rdb_shim.py);
+The site, every file of it static: the page and its engine (shell/: index.html, app.js, worker.js, style.css,
+icon.svg, core.mjs, inputs.mjs, vasmc.mjs, wasi.mjs, rdb_shim.py);
 Pyodide's core and the packages the recipe names (--pyodide: the pyodide npm package's folder, those packages'
 wheels beside it, each checked against Pyodide's lock file); vasm's source archive as it is (vasm/, its SHA-256
 checked) and vasm.json (the compile recipe read from the archive's own Makefile); the C compiler the page builds vasm
 with (clang/: YoWASP's clang and lld as WebAssembly, the npm package's files checked against their pinned SHA-256,
 its resources cut to what a C build for wasm32-wasip1 needs); the recipe (recipe.json); the project's files the
 recipe's tree names (tree.zip, the same bytes on every run); the WebAssembly tools the recipe names (tools/NAME.wasm,
-each checked against the recipe's SHA-256); manifest.json, every file's size and SHA-256.
+each checked against the recipe's SHA-256); licenses/: THIRD_PARTY.txt (shell/THIRD_PARTY.txt, then the recipe's
+packages, tools and project) and the licence texts (this repository's licenses/ and LICENSE, the packages' own from
+their wheels, each tool's from --tool-license, the project's from the recipe's licence_files); manifest.json, every
+file's size and SHA-256.
 The vasm, clang and archive handling below is the HKM prototype's (re/release/web/make_site.py), unchanged.
 GPL-3.0-or-later (LICENSE).
 """
@@ -23,13 +27,16 @@ import json
 import os
 import re
 import shutil
+import string
 import sys
 import tarfile
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHELL = os.path.join(os.path.dirname(HERE), 'shell')
-PAGE = ['core.mjs', 'vasmc.mjs', 'wasi.mjs', 'rdb_shim.py']
+ROOT = os.path.dirname(HERE)
+PAGE = ['index.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'core.mjs', 'inputs.mjs', 'vasmc.mjs',
+        'wasi.mjs', 'rdb_shim.py']
 PYODIDE = ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']
 
 # vasm's source archives the site may host, by SHA-256: what it is, and the SHA-256 of the compile recipe
@@ -282,11 +289,60 @@ def tree_zip(project, tree, out):
     return len(names)
 
 
+def licences(out, project, recipe, lock, vasm, tool_licences):
+    """licenses/: the texts and THIRD_PARTY.txt, the shell's parts first, then what the recipe adds."""
+    L = os.path.join(out, 'licenses')
+    shutil.copytree(os.path.join(ROOT, 'licenses', 'clang'), os.path.join(L, 'clang'))
+    shutil.copy2(os.path.join(ROOT, 'licenses', 'CPython-LICENSE.txt'), L)
+    shutil.copy2(os.path.join(ROOT, 'LICENSE'), os.path.join(L, 'rom-disk-builder-LICENSE.txt'))
+    info = lock['info']
+    parts = [string.Template(open(os.path.join(SHELL, 'THIRD_PARTY.txt')).read()).substitute(
+        pyodide=info.get('version', '?'), python=info.get('python', '?'), clang=CLANG_VERSION,
+        vasm_file=vasm['archive'], vasm_version=vasm['version'], vasm_sha256=vasm['archive_sha256'],
+        vasm_is=vasm['archive_is']).rstrip() + '\n']
+    if recipe.get('packages'):
+        parts.append('\nThe Python packages the recipe names (pyodide/: the wheels as Pyodide built them, unmodified)')
+        for p in recipe['packages']:
+            w = lock['packages'][p]
+            kept = []
+            with zipfile.ZipFile(os.path.join(out, 'pyodide', w['file_name'])) as z:
+                for n in sorted(z.namelist()):
+                    if '.dist-info/licenses/' in n and not n.endswith('/'):
+                        d = os.path.join(L, p, n.split('.dist-info/licenses/', 1)[1])
+                        os.makedirs(os.path.dirname(d), exist_ok=True)
+                        open(d, 'wb').write(z.read(n))
+                        kept.append(os.path.relpath(d, L))
+            parts.append(f'{p} {w["version"]} (pyodide/{w["file_name"]})\n  its licence texts, as the wheel carries '
+                         f'them: {", ".join(kept) or "none in the wheel"}.')
+    if recipe.get('tools'):
+        parts.append("\nThe project's tools as WebAssembly (tools/NAME.wasm: built by the project from their sources)")
+        for name, t in sorted(recipe['tools'].items()):
+            if name not in tool_licences:
+                die(f'the recipe names the tool {name}: give --tool-license {name}=FILE (its licence text)')
+            d = os.path.join(L, 'tools', f'{name}-{os.path.basename(tool_licences[name])}')
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copyfile(tool_licences[name], d)
+            parts.append(f'{name} (tools/{name}.wasm): {t.get("what", "")}\n  {t.get("licence", "its licence")}: '
+                         f'{os.path.relpath(d, L)}' + (f'. Source: {t["source"]}' if t.get('source') else '') + '.')
+    a = recipe.get('about', {})
+    files = []
+    for rel in recipe.get('licence_files', []):
+        d = os.path.join(L, 'project', os.path.basename(rel))
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copyfile(os.path.join(project, rel), d)
+        files.append(os.path.relpath(d, L))
+    parts.append(f'\nThe project (tree.zip: its own files; recipe.json): {a.get("name", "")}'
+                 f'\n  {a.get("licence", "its own licence")}' + (f': {", ".join(files)}' if files else '') + '.')
+    with open(os.path.join(L, 'THIRD_PARTY.txt'), 'w') as f:
+        f.write('\n'.join(parts) + '\n')
+
+
 def main():
     ap = argparse.ArgumentParser(usage=__doc__)
     for k in ('--project', '--recipe', '--pyodide', '--clang', '--vasm-archive', '--out'):
         ap.add_argument(k, required=True)
     ap.add_argument('--tool', action='append', default=[], help='NAME=FILE.wasm, for each tool the recipe names')
+    ap.add_argument('--tool-license', action='append', default=[], help='NAME=FILE, each tool\'s licence text')
     ap.add_argument('--vasm-archive-sha256')
     a = ap.parse_args()
     out = os.path.abspath(a.out)
@@ -322,6 +378,7 @@ def main():
     vasm['compiler_bytes'] = sum(os.path.getsize(os.path.join(out, 'clang', n)) for n in os.listdir(os.path.join(out, 'clang')))
     json.dump(vasm, open(os.path.join(out, 'vasm.json'), 'w'), indent=1, sort_keys=True)
     shutil.copy2(a.recipe, os.path.join(out, 'recipe.json'))
+    licences(out, os.path.abspath(a.project), recipe, lock, vasm, dict(t.split('=', 1) for t in a.tool_license))
     files = tree_zip(os.path.abspath(a.project), recipe['tree'], os.path.join(out, 'tree.zip'))
     open(os.path.join(out, '.nojekyll'), 'w').close()  # (GitHub Pages: the files as they are, no Jekyll)
     man = {}

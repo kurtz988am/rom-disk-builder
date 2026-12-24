@@ -4,9 +4,14 @@
   "description": "A web page that builds a project's disk images from the visitor's own originals, in the browser",
   "license": "GPL-3.0-or-later",
   "type": "module",
-  "scripts": { "test": "node tests/test_node.mjs" },
+  "scripts": {
+    "test": "node tests/test_node.mjs"
+  },
   "dependencies": {
     "@yowasp/clang": "22.0.0-git20695-13",
     "pyodide": "314.0.8"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
   }
 }

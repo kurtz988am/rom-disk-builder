@@ -8,51 +8,74 @@ Pyodide (CPython on WebAssembly); what it starts as a process runs in the same i
 a small WASI layer; the vasm assembler is compiled in the visitor's browser from its author's unmodified source
 archive, so no vasm binary is distributed.
 
-## Status (2026-12-24): the first part
+## Status (2026-12-24): the page
 
-Built and tested in Node (not yet in a browser):
+Built, and tested in Node and in headless Chrome and Firefox:
 
+- The page: `shell/index.html`, `app.js`, `style.css`, `icon.svg`. It shows the recipe's inputs, takes the visitor's
+  files by drag and drop or a file picker and checks them at once (`shell/inputs.mjs`: each file, and each member
+  of a zip archive, by its SHA-1; a file of an input's name with other bytes is named as such). It shows the
+  build's progress from the steps' weights, and offers the outputs as downloads with their SHA-1s against the
+  recipe's. A Content-Security-Policy lets it connect to no site but its own; "Test the lock" checks that.
+- `shell/worker.js`: the page's Web Worker. It starts from a blob: URL, so it runs under the page's policy; vasm
+  is compiled in a worker of its own, which ends once vasm is made. The compiled vasm is kept in the browser's
+  Cache API, so a later visit skips the compile.
 - `shell/core.mjs`: the engine. It reads the site's recipe, gets vasm (compiled from its archive, or from the
   browser's storage), loads Pyodide and the recipe's packages and WebAssembly tools, unpacks the project's files,
   places the visitor's inputs, runs the steps and returns the outputs with their SHA-1s.
 - `shell/rdb_shim.py`: `subprocess.run` for the build's processes: Python scripts in the same interpreter, the
   recipe's tools through WASI.
 - `shell/wasi.mjs`, `shell/vasmc.mjs`: WASI preview 1 over Pyodide's file system, and vasm compiled in the browser.
-- `site/make_site.py`: a project's site from its recipe: the engine, Pyodide, vasm's archive and its compile recipe,
-  the compiler (YoWASP's clang), the recipe, the project's files, its tools, a manifest.
+- `site/make_site.py`: a project's site from its recipe: the page, the engine, Pyodide, vasm's archive and its
+  compile recipe, the compiler (YoWASP's clang), the recipe, the project's files, its tools, the licences
+  (`licenses/THIRD_PARTY.txt` and the texts), a manifest.
 - `docs/recipe.md`: the recipe's format.
 - `tests/test_node.mjs`: a sample project (`tests/sample`: Python, vasm, ZX0, no game data) built natively and
-  through its site; every output byte-equal (vasm 2.0g compiled in 23 s, the build in about 0.1 s).
+  through its site in Node. Every output is byte-equal (vasm 2.0g compiled in 23 s, the build in about 0.1 s),
+  and the input matching is checked on a folder of files (the input inside a zip, a wrong file, a stray one).
+- `tests/test_browser.mjs`: the sample's site in a headless browser, used as a visitor would use it. Chrome 159
+  ran two visits: the first compiled vasm (19.6 s, the same bytes as Node's), the second took it from the
+  browser's storage and fetched no compiler. Firefox 162 ran offline after Ready. Both refused the lock's probe,
+  sent no request anywhere but the site and none after Ready, and downloaded every output with the recipe's SHA-1.
 
-Not yet: the page itself (its form, its Web Worker, the progress, the downloads), a worker pool for parallel steps,
-persistent caches between builds, archive inputs (a zip's members by SHA-1), the third-party licence list the site
-ships, the first real recipe (Mug Smashers AGA's, in that project's repository).
+Not yet: a worker pool for parallel steps, the build's own caches kept between visits, recipe options (choices
+that change the outputs), a decode before the check (a disk image's tracks), and the first real recipe (Mug
+Smashers AGA's, in that project's repository).
 
 ## Layout
 
-    shell/      the engine the page runs (core.mjs, rdb_shim.py, wasi.mjs, vasmc.mjs)
+    shell/      the page and its engine (index.html, app.js, worker.js, inputs.mjs, core.mjs, rdb_shim.py,
+                wasi.mjs, vasmc.mjs, style.css, icon.svg, THIRD_PARTY.txt: the licence list's first part)
     site/       make_site.py: PROJECT + recipe -> a site folder (static files)
+    licenses/   the licence texts every site carries (SOURCES.txt says where each comes from)
     docs/       recipe.md
-    tests/      test_node.mjs and the sample project
+    tests/      test_node.mjs, test_browser.mjs and the sample project
 
 ## Testing
 
     npm ci
-    node tests/test_node.mjs
+    node tests/test_node.mjs          # makes build/test/site and build/test/drop
+    node tests/test_browser.mjs --visits 2
+    PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw npx playwright-core install firefox
+    PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw node tests/test_browser.mjs --browser firefox --offline
 
-The test needs python3, and the native vasm and zx0, zx0.wasm and vasm 2.0g's source archive; by default from a
-checkout of mugsmash-ami beside this folder (`tools/setup.sh asm packers wasm` there), else from
-`RDB_NATIVE_BIN`, `RDB_ZX0_WASM` and `RDB_VASM_ARCHIVE`. Its output goes to `build/test/`.
+The Node test needs python3, the native vasm and zx0, zx0.wasm, ZX0's licence text and vasm 2.0g's source
+archive. By default it takes them from a checkout of mugsmash-ami beside this folder (`tools/setup.sh asm packers
+wasm` there), else from `RDB_NATIVE_BIN`, `RDB_ZX0_WASM`, `RDB_ZX0_LICENSE` and `RDB_VASM_ARCHIVE`. Its output
+goes to `build/test/`. The browser test uses the installed Google Chrome by default (`--chrome PATH` for another),
+or Playwright's own Firefox; it serves the site from 127.0.0.1 itself.
 
 ## Where it comes from
 
-After the prototype of the author's HKM project (its `re/release/web`): `shell/wasi.mjs` and `shell/vasmc.mjs` are
-taken over unchanged, and so are `site/make_site.py`'s vasm, clang and archive parts; the engine, the shim and the
-site maker's recipe handling are written anew for any project's recipe.
+After the prototype of the author's HKM project (its `re/release/web`). `shell/wasi.mjs` is taken over unchanged,
+and so is `shell/vasmc.mjs` apart from its Cache API store's name and clean-up. The same goes for
+`site/make_site.py`'s vasm, clang and archive parts, and for the licence list's text on Pyodide, vasm and clang.
+`index.html`, `app.js`, `worker.js` and `tests/test_browser.mjs` follow the prototype's, rewritten for any recipe.
+The engine, the shim, the input matching and the site maker's recipe handling are new.
 
 ## Licence
 
-GPL-3.0-or-later (LICENSE). A site made by `site/make_site.py` also carries others' work, each under its own licence:
-Pyodide (Mozilla Public License 2.0) with CPython (PSF License), YoWASP's clang and lld (Apache 2.0, LLVM's base
-licence), vasm's source archive as its author publishes it (compiled in the visitor's browser), and the project's
-own tools and files under theirs.
+GPL-3.0-or-later (LICENSE). A site made by `site/make_site.py` also carries others' work, each under its own licence,
+listed in its `licenses/THIRD_PARTY.txt`: Pyodide (Mozilla Public License 2.0) with CPython (PSF License), YoWASP's
+clang and lld (Apache 2.0 with LLVM Exceptions) with wasi-libc, vasm's source archive as its author publishes it
+(compiled in the visitor's browser), and the project's own tools and files under theirs.

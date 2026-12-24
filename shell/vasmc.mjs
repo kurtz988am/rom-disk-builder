@@ -1,4 +1,5 @@
-// (rom-disk-builder: taken over unchanged from the prototype of the author's HKM project, re/release/web/vasmc.mjs, 2026-12-24.)
+// (rom-disk-builder: taken over from the prototype of the author's HKM project, re/release/web/vasmc.mjs, 2026-12-24;
+// changed since only in cacheStore(): the cache's name, and an older vasm removed from this site's folder only.)
 // vasmc.mjs - vasm, compiled in the visitor's browser from its source archive, for the web builder
 // (docs/web_builder.md). The site hosts vasm's source archive as it is (its SHA-256 checked here) and a C
 // compiler that runs in WebAssembly (clang and lld, YoWASP's build: clang/bundle.js); the browser unpacks the
@@ -162,7 +163,7 @@ export async function cacheStore(site) {
     if (typeof caches === 'undefined') return null;
     let cache;
     try {
-        cache = await caches.open('hkm-web-builder');
+        cache = await caches.open('rom-disk-builder');
     } catch (e) {
         return null;
     }
@@ -174,8 +175,10 @@ export async function cacheStore(site) {
             return { bytes: new Uint8Array(await r.arrayBuffer()), sha256: r.headers.get('x-sha256') };
         },
         async put(key, bytes, hash) {
-            // (only this one compiled vasm is kept: an older one, from another archive or compiler, goes)
-            for (const req of await cache.keys()) if (req.url.includes('/vasm-cache/')) await cache.delete(req);
+            // (only this one compiled vasm is kept for this site: an older one, from another archive or compiler,
+            // goes; another site's on the same origin stays)
+            const mine = new URL('vasm-cache/', site).href;
+            for (const req of await cache.keys()) if (req.url.startsWith(mine)) await cache.delete(req);
             await cache.put(url(key), new Response(bytes, { headers: { 'content-type': 'application/wasm',
                                                                          'x-sha256': hash } }));
         },

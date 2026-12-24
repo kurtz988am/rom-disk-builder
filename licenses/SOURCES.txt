@@ -1,0 +1,17 @@
+The licence texts in this folder (copied into every site's licenses/ by site/make_site.py)
+==========================================================================================
+
+Each is the upstream file, byte for byte, as the HKM project's web builder prototype collected them (its
+re/release/web/README.md, step 5); none is rom-disk-builder's own.
+
+CPython-LICENSE.txt         CPython's LICENSE (the PSF's licence, which asks to be kept with Python)
+clang/LLVM-LICENSE.TXT      YoWASP/llvm-project 97196c8eeb1d495fa43bb8af2fb26af5ef5b89fb, llvm/LICENSE.TXT
+clang/wasi-libc-LICENSE, wasi-libc-LICENSE-APACHE, wasi-libc-LICENSE-APACHE-LLVM, wasi-libc-LICENSE-MIT,
+clang/musl-COPYRIGHT        (libc-top-half/musl/COPYRIGHT), clang/cloudlibc-LICENSE
+                            (libc-bottom-half/cloudlibc/LICENSE), clang/musl-fts-COPYING (fts/musl-fts/COPYING):
+                            WebAssembly/wasi-libc ac020b86fd44bafe60aa4fa12f407d16e3731329
+clang/YoWASP-clang-LICENSE.txt    YoWASP/clang, LICENSE.txt
+clang/YoWASP-runtime-LICENSE.txt  YoWASP/runtime-js, LICENSE.txt
+clang/nanotar-LICENSE             unjs/nanotar, LICENSE
+
+The npm package @yowasp/clang carries none of these, which is why they are kept here.

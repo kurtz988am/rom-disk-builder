@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The lock: no script but this site's, WebAssembly allowed, no connection but to this site (connect-src
+     'self'), the workers from blob: URLs (they inherit this policy: worker.js). Nothing else may load. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; img-src 'self' blob:; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build your disk images</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body>
+<main>
+<h1 id="title">Build your disk images</h1>
+<p id="about"></p>
+<noscript><p class="bad">This page builds in your browser: it needs JavaScript.</p></noscript>
+
+<h2>1. Your files</h2>
+<p>The build takes these files, which you give from your own copies. Each is checked by its SHA-1, so its
+name does not matter; a zip archive is opened and its files are checked one by one.</p>
+<table id="inputs-table">
+  <thead><tr><th>What</th><th>File</th><th>Found</th></tr></thead>
+  <tbody id="inputs"></tbody>
+</table>
+<p id="count" class="note"></p>
+<div id="drop" class="drop">
+  <p>Drop the files here, or <label class="button" for="picker">choose them</label>
+  <input id="picker" type="file" multiple hidden></p>
+  <ul id="files"></ul>
+  <p id="others-head" class="note" hidden>Files the build does not take:</p>
+  <ul id="others"></ul>
+</div>
+
+<h2>2. Build</h2>
+<p><button id="build" disabled>Build the images</button> <span id="status">Starting ...</span></p>
+<p><progress id="bar" value="0" max="1" hidden></progress></p>
+<p class="note">On your first visit the page first builds its assembler, vasm, from vasm's source: it loads a
+C compiler (clang<span id="clang-size"></span>) and compiles vasm in this browser, which takes about half a minute
+and some 550 MB of memory. The compiled vasm is kept in this browser's own storage for this site, so later
+visits skip that step; clearing the site's data in your browser removes it.</p>
+<section id="results" hidden>
+  <h2>3. Your images</h2>
+  <p>Click to save each one. They were made in this browser and are kept nowhere else.</p>
+  <ul id="outputs"></ul>
+</section>
+<details>
+  <summary>The build's log</summary>
+  <pre id="log"></pre>
+</details>
+
+<h2>Your files stay in your browser</h2>
+<p>The page reads your files in this browser tab. The build runs in a worker in this tab, with Python and the
+tools compiled to WebAssembly, and the images are handed to you from memory. Nothing is uploaded:</p>
+<ul>
+  <li>the page's security policy (<code>Content-Security-Policy</code>, <code>connect-src 'self'</code>) lets
+  neither the page nor its builder connect to any site but this one, and this site only serves files;</li>
+  <li>everything the page loads comes from this site (no CDN, no analytics, no fonts from elsewhere), and it is
+  all loaded before you give it your files.</li>
+</ul>
+<p>To check it yourself:</p>
+<ol>
+  <li>Open your browser's developer tools on the <em>Network</em> tab, then reload the page. You will see its
+  own files load, all from this site, then nothing more, while it builds or after: the images appear as
+  <code>blob:</code> downloads, made in the page.</li>
+  <li>Once the status says <em>Ready</em>, switch your network off (airplane mode), then build: it works the
+  same.</li>
+  <li><button id="probe" class="small" disabled>Test the lock</button> makes the builder try to reach another
+  site: <span id="probe-result">the policy should refuse it.</span></li>
+  <li>Or run the page on your own computer: download the site's files, run <code>python3 -m http.server</code>
+  in their folder and open <code>http://localhost:8000/</code>.</li>
+</ol>
+<p class="note">Made with rom-disk-builder (GPL-3.0-or-later), Pyodide (CPython on WebAssembly), vasm (built
+here from its <a id="vasm-source" href="vasm.json">source</a>), clang (LLVM, as YoWASP builds it for
+WebAssembly) and the project's own tools: <a href="licenses/THIRD_PARTY.txt">their licences</a>.
+<span id="project-licence"></span></p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

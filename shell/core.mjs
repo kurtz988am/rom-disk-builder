@@ -9,7 +9,8 @@
 // createBuilder({ site, log, step, store, compile }) -> { build, py, recipe, versions }
 //   build(inputs) writes each input file (inputs: [{ slot, data }]: a recipe input's name and the file's bytes)
 //   where the recipe puts it, runs the recipe's steps in order and returns { ok, outputs: [{ name, data, sha1,
-//   expected }], times } (or { ok: false, step, code, times }). Nothing here opens a connection but to SITE.
+//   expected }], times } (or { ok: false, step, code, times }); step(text, { done, total }) before each step, done and
+//   total the steps' weights. Nothing here opens a connection but to SITE.
 // GPL-3.0-or-later (LICENSE). After the prototype of the author's HKM project (re/release/web/core.mjs).
 
 const WORK = '/work';
@@ -109,8 +110,11 @@ rdb_shim.install('${TREE}', rdb_bridge.tool, list(rdb_bridge.names))`);
             py.FS.chmod(p, 0o755);
         }
         lap('unpack');
+        const total = recipe.steps.reduce((n, s) => n + (s.weight || 1), 0);
+        let done = 0;
         for (const s of recipe.steps) {
-            step(`${s.group ? s.group + ': ' : ''}${s.name}`);
+            step(`${s.group ? s.group + ': ' : ''}${s.name}`, { done, total });
+            done += s.weight || 1;
             py.globals.set('rdb_args', py.toPy([`${TREE}/${s.argv[0]}`, ...s.argv.slice(1)]));
             const code = py.runPython(`rdb_shim.run_script(rdb_args, cwd='${TREE}')`);
             py.globals.delete('rdb_args');
