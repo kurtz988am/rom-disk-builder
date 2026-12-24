@@ -5,12 +5,14 @@
 // anywhere but the local server, or is not a GET, or comes after the page said Ready.
 //
 // usage: node tests/test_browser.mjs [SITE] [DROP] [--browser chrome|firefox] [--chrome PATH] [--visits N]
-//                                    [--firefox PATH] [--offline] [--out DIR]
+//                                    [--firefox PATH] [--offline] [--out DIR] [--watch S]
 //   SITE, DROP: build/test/site and build/test/drop by default (tests/test_node.mjs makes both).
 //   --visits N: N visits in the same browser profile, each a page load and a build: the first compiles vasm (a
 //               fresh profile), the later ones must take it from the browser's storage (the Cache API) and fetch
 //               no compiler and no vasm source.
 //   --offline:  the browser is taken offline once the page says Ready (as the page tells visitors to check it).
+//   --watch S:  every S seconds from the page load to the build's end, the status line and the progress bar,
+//               printed when they change (what a visitor sees while the page loads and builds).
 // Chrome: the installed Google Chrome (no browser download). Firefox: Playwright's own build of it (npx playwright-core
 // install firefox; PLAYWRIGHT_BROWSERS_PATH says where), or the one --firefox names.
 // After the HKM project's re/release/web/test_browser.mjs. GPL-3.0-or-later (LICENSE).
@@ -31,6 +33,7 @@ const firefox = opt('--firefox');
 const visits = Number(opt('--visits', '1'));
 const outDir = opt('--out');
 const offline = flag('--offline');
+const watch = Number(opt('--watch', '0'));
 const siteDir = path.resolve(args[0] || path.join(R, 'build/test/site'));
 const dropDir = path.resolve(args[1] || path.join(R, 'build/test/drop'));
 const pw = createRequire(import.meta.url)('playwright-core');
@@ -75,10 +78,24 @@ const s = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
 let bad = 0;
 const fail = text => { console.log(`  FAILED: ${text}`); bad += 1; };
 const afterReady = [];
+let watching = null;
+const startWatch = () => {
+    if (!watch) return;
+    let last = '';
+    watching = setInterval(async () => {
+        try {
+            const [t, b] = await page.evaluate(() => [document.getElementById('status').textContent,
+                                                      document.getElementById('bar').hidden ? null : document.getElementById('bar').value]);
+            const line = `${b === null ? '' : `[bar ${(100 * b).toFixed(0)} %] `}${t}`;
+            if (line !== last) { console.log(`  watch [${s()}] ${line}`); last = line; }
+        } catch { }
+    }, watch * 1000);
+};
 for (let visit = 1; visit <= visits; visit++) {
     const v0 = Date.now(), served0 = served.length, bytes0 = servedBytes;
     if (offline && visit > 1) await context.setOffline(false);
     await page.goto(origin + '/index.html');
+    startWatch();
     try {
         await page.waitForFunction(() => /^Ready|failed|could not|stopped/.test(document.getElementById('status').textContent),
                                    null, { timeout: Number(process.env.RDB_READY_S || 600) * 1000 });
@@ -123,6 +140,7 @@ for (let visit = 1; visit <= visits; visit++) {
     await page.click('#build');
     await page.waitForFunction(() => !document.getElementById('results').hidden || document.getElementById('status').className === 'bad',
                                null, { timeout: 3600000, polling: 1000 });
+    if (watching) { clearInterval(watching); watching = null; }
     console.log(`[${s()}] ${await page.textContent('#status')} (${((Date.now() - b0) / 1000).toFixed(1)} s from the click)`);
     const got = await page.$$eval('#outputs li', lis => lis.map(li => [li.querySelector('a').textContent, li.dataset.sha1, li.dataset.expected]));
     if (got.length !== recipe.outputs.length) fail(`${got.length} outputs listed, the recipe has ${recipe.outputs.length}`);

@@ -10,7 +10,11 @@
 //   build(inputs) writes each input file (inputs: [{ slot, data }]: a recipe input's name and the file's bytes)
 //   where the recipe puts it, runs the recipe's steps in order and returns { ok, outputs: [{ name, data, sha1,
 //   expected }], times } (or { ok: false, step, code, times }); step(text, { done, total }) before each step, done and
-//   total the steps' weights. Nothing here opens a connection but to SITE.
+//   total the steps' weights; inside a step whose recipe entry gives `calls` (its tool calls, measured), done moves
+//   with each call (those updates carry detail: true). While loading, step's progress is { done, total, phase }:
+//   'compiler' (vasm's compile on a first visit: the compiler's MB, then its sources), 'load' (the bytes fetched from
+//   SITE, Pyodide's own fetches too, against the site's manifest.json; in a browser). Nothing here opens a connection
+//   but to SITE.
 // GPL-3.0-or-later (LICENSE). After the prototype of the author's HKM project (re/release/web/core.mjs).
 
 const WORK = '/work';
@@ -38,11 +42,38 @@ export async function createBuilder({ site, log = () => {}, step = () => {}, sto
     const t0 = performance.now();
     const read = await reader(site);
     const recipe = JSON.parse(new TextDecoder().decode(await read('recipe.json')));
+    // the loading's progress in a browser: every byte fetched from the site while loading (Pyodide's fetches too),
+    // against manifest.json's sizes of the files fetched (Pyodide's .mjs files are imported, not fetched)
+    let man = {};
+    try { man = JSON.parse(new TextDecoder().decode(await read('manifest.json'))).files || {}; } catch { }
+    const fetched = n => /^(tools\/|tree\.zip$)/.test(n) || (n.startsWith('pyodide/') && !/\.(mjs|js|map|ts|html)$/.test(n));
+    const load = { done: 0, total: Object.entries(man).reduce((t, [n, v]) => t + (fetched(n) ? v.bytes : 0), 0), last: 0 };
+    const fetch0 = globalThis.fetch;
+    if (!site.startsWith('file:') && load.total && fetch0) globalThis.fetch = async (...a) => {
+        const r = await fetch0(...a);
+        if (!r.body || !String(r.url).startsWith(site)) return r;
+        const count = new TransformStream({ transform(chunk, c) {
+            load.done += chunk.byteLength;
+            const now = performance.now();
+            if (now - load.last > 250) {
+                load.last = now;
+                step(`loading Python and the project: ${(load.done / 1e6).toFixed(0)} of ${(load.total / 1e6).toFixed(0)} MB`,
+                     { done: Math.min(load.done, load.total), total: load.total, phase: 'load', detail: true });
+            }
+            c.enqueue(chunk);
+        } });
+        return new Response(r.body.pipeThrough(count), { status: r.status, statusText: r.statusText, headers: r.headers });
+    };
+    // vasm's compile (vasmc.mjs) says how far it is in its texts: the compiler's MB, then "(N of M)" sources
+    const vstep = text => {
+        const m = /(\d+) MB of (\d+) MB/.exec(text) || /\((\d+) of (\d+)\)/.exec(text);
+        step(text, m ? { done: +m[1], total: +m[2], phase: 'compiler' } : undefined);
+    };
     const { getVasm, cacheStore } = await import(new URL('vasmc.mjs', site).href);
     const { runWasi } = await import(new URL('wasi.mjs', site).href);
     // vasm first, before Python is loaded (its compiler needs some 550 MB for itself on a first visit)
     const vasmc = await getVasm({ site, config: JSON.parse(new TextDecoder().decode(await read('vasm.json'))), read,
-                                  log, step, store: store === undefined ? await cacheStore(site) : store, compile });
+                                  log, step: vstep, store: store === undefined ? await cacheStore(site) : store, compile });
     const modules = { [recipe.vasm_name || 'vasmm68k_mot']: vasmc.module };
     for (const [name, info] of Object.entries(recipe.tools || {})) {
         step(`loading the tool ${name}`);
@@ -56,15 +87,25 @@ export async function createBuilder({ site, log = () => {}, step = () => {}, sto
     const py = await loadPyodide({ packages: recipe.packages || [], stdout: log, stderr: log,
                                    env: { HOME: '/home/pyodide' } });
     // a tool run: a fresh instance each time (vasm keeps its state in globals and ends with exit()), on Pyodide's
-    // files: the working folder preopened as ".", the tree under its own name (absolute paths resolve there)
+    // files: the working folder preopened as ".", the tree and /tmp under their own names (absolute paths resolve there)
     const runs = {};
+    let cur = null;                         // the step running: its tool calls so far, for its progress
     const tool = (name, argvPy, cwd) => {
+        if (cur) {
+            cur.n += 1;
+            const now = performance.now();
+            if (cur.calls && now - cur.last > 250) {
+                cur.last = now;
+                step(`${cur.label} (${Math.min(cur.n, cur.calls)} of ${cur.calls})`,
+                     { done: cur.done + cur.weight * Math.min(cur.n / cur.calls, 1), total: cur.total, detail: true });
+            }
+        }
         const argv = argvPy.toJs();
         argvPy.destroy();
         const out = [], err = [], t = performance.now();
         let code;
         try {
-            code = runWasi(modules[name], { FS: py.FS, args: [name, ...argv], cwd, dirs: [TREE],
+            code = runWasi(modules[name], { FS: py.FS, args: [name, ...argv], cwd, dirs: [TREE, '/tmp'],
                                             stdout: b => out.push(b), stderr: b => err.push(b) });
         } catch (e) {
             err.push(new TextEncoder().encode(String(e) + '\n'));
@@ -79,6 +120,7 @@ export async function createBuilder({ site, log = () => {}, step = () => {}, sto
     py.FS.writeFile(PYLIB + '/rdb_shim.py', await read('rdb_shim.py'));
     py.runPython(`import sys; sys.path.insert(0, '${PYLIB}')`);
     const treeZip = await read('tree.zip');
+    if (globalThis.fetch !== fetch0) globalThis.fetch = fetch0;
     const ready = performance.now() - t0;
 
     async function build(inputs) {
@@ -112,16 +154,22 @@ rdb_shim.install('${TREE}', rdb_bridge.tool, list(rdb_bridge.names))`);
         lap('unpack');
         const total = recipe.steps.reduce((n, s) => n + (s.weight || 1), 0);
         let done = 0;
+        const calls = {};
         for (const s of recipe.steps) {
-            step(`${s.group ? s.group + ': ' : ''}${s.name}`, { done, total });
+            const label = `${s.group ? s.group + ': ' : ''}${s.name}`;
+            step(label, { done, total });
+            cur = { label, done, total, weight: s.weight || 1, calls: s.calls || 0, n: 0, last: performance.now() };
             done += s.weight || 1;
             py.globals.set('rdb_args', py.toPy([`${TREE}/${s.argv[0]}`, ...s.argv.slice(1)]));
             const code = py.runPython(`rdb_shim.run_script(rdb_args, cwd='${TREE}')`);
             py.globals.delete('rdb_args');
+            calls[s.name] = cur.n;
+            cur = null;
             lap(s.name);
             if (code) return { ok: false, step: s.name, code, times };
         }
         times.tools = runs;
+        times.calls = calls;
         const outputs = [];
         for (const o of recipe.outputs || []) {
             const p = `${TREE}/${o.path}`;

@@ -8,9 +8,13 @@ command is then one of:
   - a program whose name (the path's last part) the recipe's tools give (vasmm68k_mot, shrinkler, ...): the tool
     compiled to WebAssembly, run by core.mjs through WASI on Pyodide's file system (tool(name, argv, cwd))
 Anything else raises FileNotFoundError, as a missing program would. Popen is not offered.
+WebAssembly has no threads or processes here: install() also puts serial executors in place of concurrent.futures'
+ThreadPoolExecutor and ProcessPoolExecutor and of multiprocessing.Pool (each job runs at once, in order, in this
+interpreter; the results as the pools give them), and multiprocessing.cpu_count() gives 1.
 run_script(argv, cwd) is the same as a step of the recipe runs it. GPL-3.0-or-later (LICENSE). After the prototype
 of the author's HKM project (re/release/web/hkmweb.py).
 """
+import concurrent.futures as cf
 import io
 import os
 import runpy
@@ -31,6 +35,104 @@ def install(tree, tool, names):
     subprocess.call = lambda *a, **k: run(*a, **k).returncode
     subprocess.check_call = lambda *a, **k: run(*a, check=True, **k).returncode
     subprocess.check_output = lambda *a, **k: run(*a, check=True, stdout=subprocess.PIPE, **k).stdout
+    cf.ThreadPoolExecutor = cf.ProcessPoolExecutor = SerialExecutor
+    try:
+        import multiprocessing
+        import multiprocessing.pool
+        multiprocessing.Pool = multiprocessing.pool.Pool = SerialPool
+        multiprocessing.cpu_count = lambda: 1
+    except ImportError:
+        pass
+
+
+class SerialExecutor(cf.Executor):
+    """concurrent.futures' executors, serial: submit() runs the job at once; map() runs them all, in order."""
+    def __init__(self, *a, **k):
+        pass
+
+    def submit(self, fn, *a, **k):
+        f = cf.Future()
+        try:
+            f.set_result(fn(*a, **k))
+        except BaseException as ex:
+            f.set_exception(ex)
+        return f
+
+    def map(self, fn, *its, timeout=None, chunksize=1, buffersize=None):
+        return iter([fn(*x) for x in zip(*its)])
+
+    def shutdown(self, wait=True, **k):
+        pass
+
+
+class _Done:
+    def __init__(self, v):
+        self.v = v
+
+    def get(self, timeout=None):
+        return self.v
+
+    def wait(self, timeout=None):
+        pass
+
+    def ready(self):
+        return True
+
+    def successful(self):
+        return True
+
+
+class SerialPool:
+    """multiprocessing.Pool, serial: every job runs at once, in order, in this interpreter."""
+    def __init__(self, *a, **k):
+        pass
+
+    def map(self, fn, it, chunksize=None):
+        return [fn(x) for x in it]
+
+    def imap(self, fn, it, chunksize=1):
+        return iter([fn(x) for x in it])
+
+    imap_unordered = imap
+
+    def starmap(self, fn, it, chunksize=None):
+        return [fn(*x) for x in it]
+
+    def apply(self, fn, args=(), kwds={}):
+        return fn(*args, **kwds)
+
+    def apply_async(self, fn, args=(), kwds={}, callback=None, error_callback=None):
+        r = fn(*args, **kwds)
+        if callback:
+            callback(r)
+        return _Done(r)
+
+    def map_async(self, fn, it, chunksize=None, callback=None, error_callback=None):
+        r = [fn(x) for x in it]
+        if callback:
+            callback(r)
+        return _Done(r)
+
+    def starmap_async(self, fn, it, chunksize=None, callback=None, error_callback=None):
+        r = [fn(*x) for x in it]
+        if callback:
+            callback(r)
+        return _Done(r)
+
+    def close(self):
+        pass
+
+    def join(self):
+        pass
+
+    def terminate(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
 
 
 def _forget_tree_modules(before):

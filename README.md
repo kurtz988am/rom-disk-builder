@@ -8,15 +8,18 @@ Pyodide (CPython on WebAssembly); what it starts as a process runs in the same i
 a small WASI layer; the vasm assembler is compiled in the visitor's browser from its author's unmodified source
 archive, so no vasm binary is distributed.
 
-## Status (2026-12-24): the page
+## Status (2026-12-24): the page, and a first real project
 
-Built, and tested in Node and in headless Chrome and Firefox:
+Built, and tested in Node and in headless Chrome and Firefox. Mug Smashers AGA's recipe (written by that project's
+`tools/web/site.py`) builds its three game disks, its install floppy and the install's LhA archive in the browser,
+every one identical to the native build's: in Node in 28 min and in headless Chrome in 24 min (Shrinkler's 100
+calls one after the other take most of it), after a first visit's 22.8 s to Ready.
 
 - The page: `shell/index.html`, `app.js`, `style.css`, `icon.svg`. It shows the recipe's inputs, takes the visitor's
   files by drag and drop or a file picker and checks them at once (`shell/inputs.mjs`: each file, and each member
   of a zip archive, by its SHA-1; a file of an input's name with other bytes is named as such). It shows the
-  build's progress from the steps' weights, and offers the outputs as downloads with their SHA-1s against the
-  recipe's. A Content-Security-Policy lets it connect to no site but its own; "Test the lock" checks that.
+  build's progress (the bytes loaded, vasm's compile, each step's tool calls, the time left), and offers the
+  outputs as downloads with their SHA-1s against the recipe's. A Content-Security-Policy lets it connect to no site but its own; "Test the lock" checks that.
 - `shell/worker.js`: the page's Web Worker. It starts from a blob: URL, so it runs under the page's policy; vasm
   is compiled in a worker of its own, which ends once vasm is made. The compiled vasm is kept in the browser's
   Cache API, so a later visit skips the compile.
@@ -24,7 +27,7 @@ Built, and tested in Node and in headless Chrome and Firefox:
   browser's storage), loads Pyodide and the recipe's packages and WebAssembly tools, unpacks the project's files,
   places the visitor's inputs, runs the steps and returns the outputs with their SHA-1s.
 - `shell/rdb_shim.py`: `subprocess.run` for the build's processes: Python scripts in the same interpreter, the
-  recipe's tools through WASI.
+  recipe's tools through WASI; the thread and process pools run their jobs one after the other.
 - `shell/wasi.mjs`, `shell/vasmc.mjs`: WASI preview 1 over Pyodide's file system, and vasm compiled in the browser.
 - `site/make_site.py`: a project's site from its recipe: the page, the engine, Pyodide, vasm's archive and its
   compile recipe, the compiler (YoWASP's clang), the recipe, the project's files, its tools, the licences
@@ -38,9 +41,12 @@ Built, and tested in Node and in headless Chrome and Firefox:
   browser's storage and fetched no compiler. Firefox 162 ran offline after Ready. Both refused the lock's probe,
   sent no request anywhere but the site and none after Ready, and downloaded every output with the recipe's SHA-1.
 
-Not yet: a worker pool for parallel steps, the build's own caches kept between visits, recipe options (choices
-that change the outputs), a decode before the check (a disk image's tracks), and the first real recipe (Mug
-Smashers AGA's, in that project's repository).
+- `tests/run_site.mjs SITE DROP OUT`: any site's build in Node, with a folder of the visitor's files, as the page
+  runs it; result.json gives each output's SHA-1 and each step's seconds and tool calls.
+
+Not yet: a worker pool for the tools' calls (Mug Smashers' packing: EST. 4-6x faster), the build's own caches
+kept between visits (EST. a second build in 1-2 min), recipe options (choices that change the outputs), and a
+decode before the check (a disk image's tracks).
 
 ## Layout
 
@@ -56,6 +62,8 @@ Smashers AGA's, in that project's repository).
     npm ci
     node tests/test_node.mjs          # makes build/test/site and build/test/drop
     node tests/test_browser.mjs --visits 2
+    node tests/test_browser.mjs SITE DROP --watch 10     # a project's site; the status line every 10 s
+    node tests/run_site.mjs SITE DROP OUT                # a project's site built in Node
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw npx playwright-core install firefox
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw node tests/test_browser.mjs --browser firefox --offline
 

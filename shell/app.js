@@ -114,14 +114,19 @@ function onMessage({ data }) {
     if (data.type === 'log') {
         log(data.line);
     } else if (data.type === 'step') {
-        log(`== ${data.text}`);
-        if (busy) {
-            const p = data.progress;
-            if (p) $('bar').value = p.done / p.total;
-            status(`Building (${seconds(performance.now() - started)} so far${p ? `, ${Math.round(100 * p.done / p.total)} %` : ''}): ${data.text} ...`);
-        } else status(`Loading the builder: ${data.text} ...`);
+        const p = data.progress;
+        if (!(p && p.detail)) log(`== ${data.text}`);         // (a step's own progress: the status line only)
+        if (p && p.total) { $('bar').value = p.done / p.total; $('bar').hidden = false; }
+        const pc = p && p.total ? `${Math.round(100 * p.done / p.total)} %` : '';
+        // the time left: the steps' weights are their seconds, so the time so far scales them to this machine
+        const so = performance.now() - started, left = busy && p && p.total && p.done / p.total > 0.03 ? so * (p.total - p.done) / p.done : null;
+        const eta = left === null ? '' : left < 90000 ? `, about ${Math.ceil(left / 1000)} s left` : `, about ${Math.round(left / 60000)} min left`;
+        if (busy) status(`Building (${seconds(so)} so far${pc ? ', ' + pc : ''}${eta}): ${data.text} ...`);
+        else status(`Loading the builder${p && p.phase === 'compiler' ? ' (its assembler, once)' : ''}: ${data.text}` +
+                    `${p && p.phase === 'compiler' && pc ? ` (${pc})` : ''} ...`);
     } else if (data.type === 'ready') {
         ready = true;
+        $('bar').hidden = true;
         status(`Ready (${data.versions}). Nothing more will be loaded: you may go offline now.`, 'good');
         $('probe').disabled = false;
         canBuild();

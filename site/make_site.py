@@ -3,11 +3,12 @@
 
   site/make_site.py --project DIR --recipe FILE --pyodide DIR --clang DIR --vasm-archive FILE --out DIR
                     [--tool NAME=FILE.wasm]... [--tool-license NAME=FILE]... [--vasm-archive-sha256 HASH]
+                    [--wheels DIR]
 
 The site, every file of it static: the page and its engine (shell/: index.html, app.js, worker.js, style.css,
 icon.svg, core.mjs, inputs.mjs, vasmc.mjs, wasi.mjs, rdb_shim.py);
-Pyodide's core and the packages the recipe names (--pyodide: the pyodide npm package's folder, those packages'
-wheels beside it, each checked against Pyodide's lock file); vasm's source archive as it is (vasm/, its SHA-256
+Pyodide's core and the packages the recipe names (--pyodide: the pyodide npm package's folder; those packages'
+wheels beside it or in --wheels DIR, as Pyodide's CDN serves them, each checked against Pyodide's lock file); vasm's source archive as it is (vasm/, its SHA-256
 checked) and vasm.json (the compile recipe read from the archive's own Makefile); the C compiler the page builds vasm
 with (clang/: YoWASP's clang and lld as WebAssembly, the npm package's files checked against their pinned SHA-256,
 its resources cut to what a C build for wasm32-wasip1 needs); the recipe (recipe.json); the project's files the
@@ -268,10 +269,18 @@ def clang(src, dst):
 
 def tree_zip(project, tree, out):
     """The project's files the recipe's tree names ({"root": DIR, "include": [GLOB...], "exclude": [GLOB...]}, the
-    globs on paths relative to root, '/' separated) into out, sorted, with fixed times: the same bytes each run."""
+    globs on paths relative to root, '/' separated; or {"root": DIR, "files": [PATH...]}, the paths listed, with no
+    walk through the folders) into out, sorted, with fixed times: the same bytes each run."""
     root = os.path.join(project, tree.get('root', '.'))
     names = []
-    for d, ds, fs in os.walk(root):
+    if 'files' in tree:
+        names = list(tree['files'])
+        for rel in names:
+            if not os.path.isfile(os.path.join(root, rel)):
+                die(f'{rel}: in the recipe\'s tree, but not a file under {root}')
+        if len(set(names)) != len(names):
+            die('the recipe\'s tree lists a file twice')
+    for d, ds, fs in ([] if 'files' in tree else os.walk(root)):
         ds[:] = sorted(x for x in ds if x not in ('.git', '__pycache__', 'node_modules'))
         for f in fs:
             rel = os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/')
@@ -327,7 +336,9 @@ def licences(out, project, recipe, lock, vasm, tool_licences):
     a = recipe.get('about', {})
     files = []
     for rel in recipe.get('licence_files', []):
-        d = os.path.join(L, 'project', os.path.basename(rel))
+        if os.path.isabs(rel) or '..' in rel.split('/'):
+            die(f'{rel}: licence_files are paths inside the project')
+        d = os.path.join(L, 'project', *rel.split('/'))            # (their paths kept: several may be LICENSE)
         os.makedirs(os.path.dirname(d), exist_ok=True)
         shutil.copyfile(os.path.join(project, rel), d)
         files.append(os.path.relpath(d, L))
@@ -344,6 +355,7 @@ def main():
     ap.add_argument('--tool', action='append', default=[], help='NAME=FILE.wasm, for each tool the recipe names')
     ap.add_argument('--tool-license', action='append', default=[], help='NAME=FILE, each tool\'s licence text')
     ap.add_argument('--vasm-archive-sha256')
+    ap.add_argument('--wheels', help='the folder of the recipe\'s package wheels (default: --pyodide\'s)')
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     if os.path.commonpath([out, os.path.dirname(HERE)]) == os.path.dirname(HERE) and \
@@ -360,7 +372,7 @@ def main():
         shutil.copy2(os.path.join(a.pyodide, n), os.path.join(out, 'pyodide'))
     for p in recipe.get('packages', []):
         info = lock['packages'][p]
-        src = os.path.join(a.pyodide, info['file_name'])
+        src = os.path.join(a.wheels or a.pyodide, info['file_name'])
         if not os.path.exists(src):
             die(f'{src} missing (from Pyodide {lock["info"].get("version", "")}\'s release or CDN)')
         if sha256(src) != info['sha256']:
