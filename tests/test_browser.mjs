@@ -5,7 +5,7 @@
 // anywhere but the local server, or is not a GET, or comes after the page said Ready.
 //
 // usage: node tests/test_browser.mjs [SITE] [DROP] [--browser chrome|firefox] [--chrome PATH] [--visits N]
-//                                    [--firefox PATH] [--offline] [--out DIR] [--watch S] [--workers N]
+//                                    [--firefox PATH] [--offline] [--out DIR] [--watch S] [--workers N] [--url URL]
 //   SITE, DROP: build/test/site and build/test/drop by default (tests/test_node.mjs makes both).
 //   --visits N: N visits in the same browser profile, each a page load and a build: the first compiles vasm (a
 //               fresh profile), the later ones must take it from the browser's storage (the Cache API) and fetch
@@ -14,6 +14,9 @@
 //   --offline:  the browser is taken offline once the page says Ready (as the page tells visitors to check it).
 //   --watch S:  every S seconds from the page load to the build's end, the status line and the progress bar,
 //               printed when they change (what a visitor sees while the page loads and builds).
+//   --url URL:  the site as published at URL (e.g. on GitHub Pages) instead of served from SITE: SITE's files (not
+//               its dot files) are first fetched from URL and compared by SHA-1; no server is started, and "served"
+//               counts the responses from URL as the browser got them (the sizes their Content-Length).
 // Chrome: the installed Google Chrome (no browser download). Firefox: Playwright's own build of it (npx playwright-core
 // install firefox; PLAYWRIGHT_BROWSERS_PATH says where), or the one --firefox names.
 // After the HKM project's re/release/web/test_browser.mjs. GPL-3.0-or-later (LICENSE).
@@ -35,6 +38,7 @@ const visits = Number(opt('--visits', '1'));
 const outDir = opt('--out');
 const offline = flag('--offline');
 const watch = Number(opt('--watch', '0'));
+const liveUrl = opt('--url');
 const workers = opt('--workers', '');                  // (the page's ?workers=N: the pool's size)
 const siteDir = path.resolve(args[0] || path.join(R, 'build/test/site'));
 const dropDir = path.resolve(args[1] || path.join(R, 'build/test/drop'));
@@ -48,7 +52,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
                 '.tar': 'application/x-tar' };
 const served = [];
 let servedBytes = 0;
-const server = http.createServer((req, res) => {
+const server = liveUrl ? null : http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const file = path.join(siteDir, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
     served.push(`${req.method} ${url.pathname}`);
@@ -62,8 +66,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(data);
 });
-await new Promise(r => server.listen(0, '127.0.0.1', r));
-const origin = `http://127.0.0.1:${server.address().port}`;
+if (server) await new Promise(r => server.listen(0, '127.0.0.1', r));
+const origin = liveUrl ? liveUrl.replace(/\/+$/, '') : `http://127.0.0.1:${server.address().port}`;
 
 const browser = which === 'firefox' ? await pw.firefox.launch({ headless: true, ...(firefox ? { executablePath: firefox } : {}) })
     : await pw.chromium.launch({ executablePath: chrome, headless: true });
@@ -71,6 +75,11 @@ console.log(`${which} ${browser.version()}, the site ${siteDir}, the files ${dro
 const context = await browser.newContext({ acceptDownloads: true });
 const requests = [];
 context.on('request', r => requests.push(`${r.method()} ${r.url()}`));
+if (liveUrl) context.on('response', resp => {
+    if (!resp.url().startsWith(origin + '/')) return;
+    served.push(`${resp.request().method()} ${new URL(resp.url()).pathname}${resp.status() >= 400 ? ` (${resp.status()})` : ''}`);
+    servedBytes += Number(resp.headers()['content-length'] || 0);
+});
 const page = await context.newPage();
 const consoleErrors = [];
 page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
@@ -80,6 +89,19 @@ const s = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
 let bad = 0;
 const fail = text => { console.log(`  FAILED: ${text}`); bad += 1; };
 const afterReady = [];
+if (liveUrl) {
+    const walk = d => fs.readdirSync(d, { withFileTypes: true }).filter(e => !e.name.startsWith('.'))
+        .flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+    let same = 0, all = 0;
+    for (const f of walk(siteDir)) {
+        const rel = path.relative(siteDir, f).split(path.sep).join('/');
+        const r = await fetch(`${origin}/${rel}`, { cache: 'no-store' });
+        const h = r.ok ? sha1(Buffer.from(await r.arrayBuffer())) : `HTTP ${r.status}`;
+        all += 1;
+        if (h === sha1(fs.readFileSync(f))) same += 1; else fail(`the published ${rel}: ${h}, not the folder's`);
+    }
+    console.log(`[${s()}] the published site: ${same} of the folder's ${all} files identical`);
+}
 let watching = null;
 const startWatch = () => {
     if (!watch) return;
@@ -110,6 +132,13 @@ for (let visit = 1; visit <= visits; visit++) {
     const st = await page.textContent('#status');
     console.log(`== visit ${visit}: "${await page.title()}"\n[${s()}] ${st} (${((Date.now() - v0) / 1000).toFixed(1)} s from the page load)`);
     if (!st.startsWith('Ready')) { console.log(await page.textContent('#log')); process.exit(1); }
+    const shown = await page.$$eval('#about-links a', as => as.map(e => [e.textContent, e.getAttribute('href')]));
+    const want = ((recipe.about || {}).links || []).map(l => [l.text, l.url]);
+    if (JSON.stringify(shown) !== JSON.stringify(want)) {
+        console.log(`the about's links shown: ${JSON.stringify(shown)}, the recipe's: ${JSON.stringify(want)}`);
+        process.exit(1);
+    }
+    if (visit === 1 && want.length) console.log(`  the about's ${want.length} link(s) shown`);
     const readyServed = served.slice(served0);
     const vlog = (await page.textContent('#log')).split('\n');
     for (const l of vlog.filter(x => /^vasm: |^vasm's source|clang's warnings|storage/.test(x))) console.log(`  log: ${l}`);
@@ -169,7 +198,7 @@ for (let visit = 1; visit <= visits; visit++) {
 const foreign = requests.filter(r => !r.split(' ')[1].startsWith(origin + '/') && !r.split(' ')[1].startsWith('blob:'));
 const notGet = requests.filter(r => !r.startsWith('GET '));
 console.log(`requests: ${requests.length} seen by the browser (${foreign.length} not to ${origin}, ${notGet.length} not GET); ` +
-            `the server: ${served.length} in ${visits} visit(s), ${(servedBytes / 1048576).toFixed(1)} MiB, ${afterReady.length} after a Ready`);
+            `${liveUrl ? 'from the site' : 'the server'}: ${served.length} in ${visits} visit(s), ${(servedBytes / 1048576).toFixed(1)} MiB, ${afterReady.length} after a Ready`);
 for (const r of [...foreign, ...notGet]) console.log(`  ${r}`);
 for (const r of afterReady) console.log(`  after Ready: ${r}`);
 for (const r of served.filter(x => x.endsWith(')'))) console.log(`  not served: ${r}`);
@@ -178,6 +207,6 @@ if (consoleErrors.length) console.log(`console errors:\n  ${consoleErrors.join('
 const policy = (await page.textContent('#log')).split('\n').filter(l => l.includes('security policy'));
 if (policy.length) console.log(`policy reports in the log:\n  ${policy.join('\n  ')}`);
 await browser.close();
-server.close();
+if (server) server.close();
 console.log(bad ? `FAILED (${bad})` : 'ok');
 process.exit(bad ? 1 : 0);

@@ -362,6 +362,10 @@ def main():
             not out.startswith(os.path.join(os.path.dirname(HERE), 'build') + os.sep):
         die('the site goes outside this repository (or into its build/)')
     recipe = json.load(open(a.recipe))
+    for link in recipe.get('about', {}).get('links', []):
+        if not (isinstance(link, dict) and set(link) == {'text', 'url'} and isinstance(link['text'], str)
+                and link['text'] and isinstance(link['url'], str) and link['url'].startswith('https://')):
+            die(f'about.links: {link!r}: each is {{"text": "...", "url": "https://..."}}')
     shutil.rmtree(out, ignore_errors=True)
     for d in ('pyodide', 'vasm', 'tools', 'licenses'):
         os.makedirs(os.path.join(out, d))

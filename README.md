@@ -8,6 +8,9 @@ Pyodide (CPython on WebAssembly); what it starts as a process runs in the same i
 a small WASI layer; the vasm assembler is compiled in the visitor's browser from its author's unmodified source
 archive, so no vasm binary is distributed.
 
+Sites made with it: Mug Smashers AGA, https://kurtz988am.github.io/mugsmash-ami-builder/ (its recipe:
+tools/web/site.py in kurtz988am/mugsmash-ami).
+
 ## Status (2026-12-24): the page, and a first real project
 
 Built, and tested in Node and in headless Chrome and Firefox. Mug Smashers AGA's recipe (written by that project's
@@ -78,6 +81,7 @@ Not yet: recipe options (choices that change the outputs), and a decode before t
     node tests/test_node.mjs          # makes build/test/site and build/test/drop
     node tests/test_browser.mjs --visits 2
     node tests/test_browser.mjs SITE DROP --watch 10     # a project's site; the status line every 10 s
+    node tests/test_browser.mjs SITE DROP --url URL      # the site as published at URL: SITE's files compared first
     node tests/run_site.mjs SITE DROP OUT [--workers N] [--keep DIR]  # a project's site built in Node
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw npx playwright-core install firefox
     PLAYWRIGHT_BROWSERS_PATH=$PWD/build/pw node tests/test_browser.mjs --browser firefox --offline

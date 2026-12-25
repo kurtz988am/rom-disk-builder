@@ -1,6 +1,7 @@
 {
  "about": {"name": "rom-disk-builder's sample", "version": "1", "licence": "GPL-3.0-or-later",
-           "text": "A sample project for the shell's tests: no game data. Its one input is a made-up file (tests/test_node.mjs makes it)."},
+           "text": "A sample project for the shell's tests: no game data. Its one input is a made-up file (tests/test_node.mjs makes it).",
+           "links": [{"text": "The shell's source", "url": "https://github.com/kurtz988am/rom-disk-builder"}]},
  "inputs": [{"name": "original", "path": "inputs/original.dat", "sha1": "73a61451a490cb7fa01efa368dac38fe3c26de11", "what": "3,000 made-up bytes"}],
  "packages": [],
  "vasm_name": "vasmm68k_mot",

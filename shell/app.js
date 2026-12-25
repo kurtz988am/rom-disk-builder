@@ -215,6 +215,17 @@ async function start() {
     document.title = title;
     $('title').textContent = title;
     $('about').textContent = a.text || '';
+    const links = $('about-links');                     // (the recipe's about.links: https:// only, make_site.py checks)
+    for (const l of a.links || []) {
+        if (!/^https:\/\//.test(l.url || '')) continue;
+        if (links.childElementCount) links.append(' \u00b7 ');
+        const e = document.createElement('a');
+        e.href = l.url;
+        e.rel = 'noopener noreferrer';
+        e.textContent = l.text;
+        links.append(e);
+    }
+    links.hidden = !links.childElementCount;
     $('project-licence').textContent = a.licence ? `The project's own files: ${a.licence}.` : '';
     showInputs();
     $('keep-row').hidden = !(recipe.persist || []).length;

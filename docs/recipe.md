@@ -6,7 +6,7 @@ as built (2026-12-24; Mug Smashers AGA's, written by that project's `tools/web/s
 
 | field | what |
 |---|---|
-| `about` | `name`, `version`, `licence`, `text`, and `title` (optional): what the page says it builds, from what. The page's title is `title`, else "NAME: build your disk images"; `text` is its first paragraph (plain text) |
+| `about` | `name`, `version`, `licence`, `text`, `title` and `links` (optional): what the page says it builds, from what. The page's title is `title`, else "NAME: build your disk images"; `text` is its first paragraph (plain text); `links`, a list of `{"text", "url"}` (`https://` only: make_site.py refuses others), are shown under it as links, in their order |
 | `inputs` | the visitor's files: `[{ name, path, sha1, optional, what, names }]`. `name` is the slot the page fills; `path` is where the file goes in the tree; `sha1`, when given, must match; `names` (globs, case ignored) find an input that has no `sha1` (an optional file of the visitor's own) |
 | `packages` | Pyodide packages the build imports (`numpy`, `pillow`, ...): their wheels (beside Pyodide's core, or in `make_site.py --wheels DIR`, as Pyodide's release or CDN serves them) go into the site, checked against Pyodide's lock file, with the licence texts they carry |
 | `vasm_name` | the program name the build calls vasm by (default `vasmm68k_mot`) |
