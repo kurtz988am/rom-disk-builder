@@ -17,6 +17,8 @@ most of the build one after the other (headless Chrome 24 min), now run in paral
 Chrome built it in 705 s and Node in 1,078 s, on a machine loaded by other work (EST. 8-10 min unloaded). The
 build's own caches (a recipe's `persist`) are kept in the browser between visits: Mug Smashers' second visit took
 368 s in Chrome (908 s the first, on a busier machine) and 478 s in Firefox 162 (896 s), every output identical.
+With the recipe's own steps kept by their inputs' contents too (Mug Smashers' sound renders and pack), the second
+visit took 38 s in Chrome and 62 s in Node.
 
 - The page: `shell/index.html`, `app.js`, `style.css`, `icon.svg`. It shows the recipe's inputs, takes the visitor's
   files by drag and drop or a file picker and checks them at once (`shell/inputs.mjs`: each file, and each member
