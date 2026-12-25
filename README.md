@@ -9,7 +9,8 @@ a small WASI layer; the vasm assembler is compiled in the visitor's browser from
 archive, so no vasm binary is distributed.
 
 Sites made with it: Mug Smashers AGA, https://kurtz988am.github.io/mugsmash-ami-builder/ (its recipe:
-tools/web/site.py in kurtz988am/mugsmash-ami).
+tools/web/site.py in kurtz988am/mugsmash-ami; published 2026-12-25 on GitHub Pages and checked there with
+`tests/test_browser.mjs --url` in Chrome and Firefox, every output identical).
 
 ## Status (2026-12-24): the page, and a first real project
 
